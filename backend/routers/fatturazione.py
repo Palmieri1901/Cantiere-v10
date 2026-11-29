@@ -387,11 +387,25 @@ async def invia(p: InviaIn):
     entity = await _entita(tok, cid, sogg, nome)
     entity_id = entity["id"]
     # Gli importi del gestionale sono IVA inclusa: si scorpora il 22% e si inviano sempre prezzi netti
-    items = [{"name": r["name"], "description": r["description"], "qty": r["qty"], "net_price": round(r["net_price"] / 1.22, 5), "vat": vat} for r in righe]
+    items = [{"name": r["name"], "description": r["description"], "qty": r["qty"], "net_price": round(r["net_price"] / 1.22, 2), "vat": vat} for r in righe]
+    # Fatture in Cloud arrotonda ogni riga al centesimo: si corregge una riga così il totale IVA inclusa resta uguale al conteggio
+    lordo = round(sum(r["qty"] * r["net_price"] for r in righe), 2)
+    netto = next((n for n in (round(lordo / 1.22 + d / 100, 2) for d in (0, -1, 1, -2, 2, -3, 3)) if round(n + round(n * 0.22, 2), 2) == lordo), round(lordo / 1.22, 2))
+    diff = round(netto - sum(round(i["qty"] * i["net_price"], 2) for i in items), 2)
+    unit = next((i for i in sorted(items, key=lambda i: -i["net_price"]) if i["qty"] == 1), None)
+    if diff and unit:
+        unit["net_price"] = round(unit["net_price"] + diff, 2)
     data = {"type": "proforma", "entity": entity, "date": datetime.now().strftime("%Y-%m-%d"), "subject": oggetto[:255], "items_list": items, "use_gross_prices": False,
             "e_invoice": True, "ei_data": {"vat_kind": "I"}}
-    imponibile = round(sum(i["qty"] * i["net_price"] for i in items), 2)
-    data["payments_list"] = [{"amount": round(imponibile + round(imponibile * 0.22, 2), 2), "due_date": datetime.now().strftime("%Y-%m-%d"), "status": "not_paid"}]
+    imponibile = round(sum(round(i["qty"] * i["net_price"], 2) for i in items), 2)
+    dovuto = round(imponibile + round(imponibile * 0.22, 2), 2)
+    try:
+        # Totale calcolato da Fatture in Cloud con i suoi arrotondamenti, così il pagamento coincide sempre
+        tot = (await _fic("POST", f"/c/{cid}/issued_documents/totals", tok, json={"data": data})).get("data", {})
+        dovuto = float(tot.get("amount_due") or tot.get("amount_gross") or dovuto)
+    except HTTPException as e:
+        logging.getLogger("fatturazione").warning(f"Totali Fatture in Cloud non disponibili: {e.detail}")
+    data["payments_list"] = [{"amount": dovuto, "due_date": datetime.now().strftime("%Y-%m-%d"), "status": "not_paid"}]
     try:
         res = (await _fic("POST", f"/c/{cid}/issued_documents", tok, json={"data": data})).get("data", {})
     except HTTPException as e:
