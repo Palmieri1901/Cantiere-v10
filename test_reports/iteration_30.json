@@ -1,0 +1,41 @@
+{
+  "summary": "Suzuki > Vendite (sales register by year + revenue report). Backend: 10/10 pytest pass (CRUD, matricola uppercase, 409 duplicate on create & update, 400 for price 0/negative/bad date/empty matricola or modello, 404 PUT/DELETE missing, year/month summary maths, /anni, PDF application/pdf for both populated and empty years, X-Cestino header on DELETE, 401 without auth). Frontend (desktop 1920 + mobile 390): current year selected by default, prefill from listino (DF2.5 offer: Suzuki DF2.5 / 990 / 620 / 624.84 / 150), preview ricavo 33,36 EUR = 620/1.22-624.84+150, save -> totals/month row correct, duplicate toast 'Matricola TEST_UI001 già registrata (vendita del 2026-03-10)', price 0 toast 'Inserisci il prezzo di vendita', sale dated 2024 switches view to 2024, edit recomputes totals, PDF preview opens and matches the screen, delete via ConfirmDialog -> toast 'Eliminato / Annulla' -> undo restores the record in DB. No horizontal overflow at 390px (page or dialog). All core flows work; only minor UX findings below.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/PUT /api/suzuki/vendite", "issue": "Matricola uniqueness is checked only in the app code (find_one then insert) and there is no unique index on suzuki_vendite.matricola, so two saves at the same moment could both go through. Consider adding a unique index on matricola, or on (matricola) for non-empty values."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "VenditeTab year buttons", "issue": "If you delete the last sale of a past year (e.g. 2024), that year's button disappears but 'anno' stays at 2024, so no button is highlighted and the user is viewing a year that is no longer listed. Keep the selected year in elencoAnni, or switch to the current year.", "selector": "[data-testid^='vendite-anno-']", "priority": "LOW"},
+      {"component": "Undo after delete", "issue": "Annulla restores the sale but calls window.location.reload(), and Suzuki.jsx uses Tabs defaultValue='modelli', so the user lands back on 'Modelli & Listino' instead of 'Vendite'. This also loses the selected year. Keep the tab in the URL (e.g. ?tab=vendite) or in localStorage.", "selector": "[data-testid='tab-vendite']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Vendite riepilogo", "issues": [
+        "Margin is shown as '6.6%' / '17.2%' with a dot. The rest of the UI uses it-IT format, which would be '6,6%'.",
+        "The monthly table's 'Costo' column shows costo - contributo (474,84), but the PDF shows Costo 624,84 and Contributi 150 as separate columns. The screen and the PDF disagree under the same label: rename it to 'Costo netto' or add a Contributi column.",
+        "Past years with no sales (e.g. 2023) have no button. They can only be reached by registering a sale with a date in that year. This is acceptable, just noting it.",
+        "The date field uses the browser's native date picker, as elsewhere in the app, not the shadcn calendar."
+      ]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_suzuki_vendite.py", "/app/test_reports/pytest/pytest_suzuki_vendite.xml"],
+  "action_items": [
+    "(Low) After Annulla/reload, keep the Suzuki 'Vendite' tab active by putting the tab in the URL or in localStorage",
+    "(Low) Handle the selected year disappearing from the year buttons after its last sale is deleted",
+    "(Low) Format margine_perc with a comma (it-IT), and make the monthly 'Costo' column consistent with the PDF",
+    "(Optional) Add a unique index on suzuki_vendite.matricola"
+  ],
+  "critical_code_review_comments": [
+    "VenditaDialog sets the default date with new Date().toISOString().slice(0,10), which is UTC. Close to midnight in Italy this gives yesterday's date. Use local date formatting.",
+    "The DELETE handler is a hard delete. Undo relies on the global _cestino middleware, which works (verified)."
+  ],
+  "updated_files": ["/app/backend/tests/test_suzuki_vendite.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% core flows (3 minor UX issues)"},
+  "seed_data_creation": "Created TEST_ sales (matricole TEST_M*, TEST_B*, TEST_C*, TEST_UI001, TEST_UI002). All were deleted, along with their 5 _cestino batches (coll suzuki_vendite). suzuki_vendite is empty again and no Suzuki models were changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login with password only: 'admin'. Use tab-vendite on /suzuki. The DF2.5 model id 5ac0ce76-8ce3-4100-bed7-f62862d1c0de is on offer (pubblico 990, offerta 620, listino 624.84, contributo 150). Run pytest with -n 0 if needed. Clean up _cestino entries by batch after deleting test sales."
+}

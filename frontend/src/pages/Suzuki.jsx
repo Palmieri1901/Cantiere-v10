@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Ship } from "lucide-react";
 import ModelliTab from "@/pages/suzuki/ModelliTab";
@@ -6,6 +7,8 @@ import LegendaTab from "@/pages/suzuki/LegendaTab";
 import VenditeTab from "@/pages/suzuki/VenditeTab";
 
 export default function Suzuki() {
+  const [tab, setTab] = useState(() => sessionStorage.getItem("suzuki-tab") || "modelli");
+  const cambia = (t) => { setTab(t); sessionStorage.setItem("suzuki-tab", t); };
   return (
     <div className="p-6 md:p-10 max-w-7xl mx-auto" data-testid="page-suzuki">
       <div className="flex items-center gap-3 mb-6">
@@ -18,7 +21,7 @@ export default function Suzuki() {
         </div>
       </div>
 
-      <Tabs defaultValue="modelli" className="w-full">
+      <Tabs value={tab} onValueChange={cambia} className="w-full">
         <TabsList className="mb-6">
           <TabsTrigger value="modelli" data-testid="tab-modelli">Modelli & Listino</TabsTrigger>
           <TabsTrigger value="preventivi" data-testid="tab-preventivi">Preventivi</TabsTrigger>

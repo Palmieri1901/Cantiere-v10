@@ -35,7 +35,7 @@ export default function VenditeTab() {
     api.get("/suzuki/modelli").then((r) => setModelli(r.data)).catch(() => {});
     api.get("/cantiere").then((r) => setIva(Number(r.data?.iva_percentuale) || 22)).catch(() => {});
   }, []);
-  const minimo = Math.min(ORA, ...anni.map((x) => x.anno));
+  const minimo = Math.min(ORA, anno, ...anni.map((x) => x.anno));
   const elencoAnni = Array.from({ length: ORA + 1 - minimo + 1 }, (_, i) => ORA + 1 - i);
   const elimina = async (v) => {
     if (!(await confirmDialog(`Eliminare la vendita del motore ${v.modello} (matricola ${v.matricola})?`, { title: "Elimina vendita", okLabel: "Elimina" }))) return;

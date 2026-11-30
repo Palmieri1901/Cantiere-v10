@@ -16,13 +16,13 @@ export default function VenditeRiepilogo({ r }) {
         <Box label="Motori venduti" value={r.n} testId="vendite-tot-n" />
         <Box label="Fatturato (IVA incl.)" value={fmt(r.fatturato)} testId="vendite-tot-fatturato" />
         <Box label="Ricavo" value={fmt(r.ricavo)} testId="vendite-tot-ricavo" tono={r.ricavo < 0 ? "text-destructive" : "text-emerald-700"} />
-        <Box label="Margine sull'imponibile" value={`${r.margine_perc}%`} testId="vendite-tot-margine" />
+        <Box label="Margine sull'imponibile" value={`${Number(r.margine_perc).toLocaleString("it-IT")}%`} testId="vendite-tot-margine" />
       </div>
       {r.mesi.length > 0 && (
         <Card className="overflow-x-auto" data-testid="vendite-mesi">
           <table className="w-full text-sm min-w-[560px] whitespace-nowrap">
             <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
-              <tr>{["Mese", "Motori", "Fatturato", "Imponibile", "Costo", "Ricavo"].map((h, i) => <th key={h} className={`px-3 py-2 ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr>
+              <tr>{["Mese", "Motori", "Fatturato", "Imponibile", "Costo netto", "Ricavo"].map((h, i) => <th key={h} className={`px-3 py-2 ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr>
             </thead>
             <tbody>
               {r.mesi.map((m) => (

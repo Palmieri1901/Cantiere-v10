@@ -83,6 +83,11 @@ def _riepilogo(vendite: list) -> dict:
             "contributo": tot(vendite, "contributo"), "ricavo": ric, "margine_perc": round(ric / imp * 100, 1) if imp else 0, "mesi": mesi}
 
 
+async def crea_indici():
+    await db.suzuki_vendite.create_index("matricola")
+    await db.suzuki_vendite.create_index("anno")
+
+
 @router.get("/anni")
 async def anni():
     rows = await db.suzuki_vendite.aggregate([{"$group": {"_id": "$anno", "n": {"$sum": 1}}}, {"$sort": {"_id": -1}}]).to_list(100)

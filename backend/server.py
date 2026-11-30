@@ -156,6 +156,10 @@ async def _startup():
         logger.warning(f"magazzino indexes skipped: {e}")
     await seed_admin()
     try:
+        await suzuki_vendite.crea_indici()
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Indici vendite Suzuki: {e}")
+    try:
         from routers.anagrafica import migra_aziende_piva
         n = await migra_aziende_piva()
         if n:
