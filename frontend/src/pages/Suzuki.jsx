@@ -3,6 +3,7 @@ import { Ship } from "lucide-react";
 import ModelliTab from "@/pages/suzuki/ModelliTab";
 import PreventiviTab from "@/pages/suzuki/PreventiviTab";
 import LegendaTab from "@/pages/suzuki/LegendaTab";
+import VenditeTab from "@/pages/suzuki/VenditeTab";
 
 export default function Suzuki() {
   return (
@@ -21,11 +22,13 @@ export default function Suzuki() {
         <TabsList className="mb-6">
           <TabsTrigger value="modelli" data-testid="tab-modelli">Modelli & Listino</TabsTrigger>
           <TabsTrigger value="preventivi" data-testid="tab-preventivi">Preventivi</TabsTrigger>
+          <TabsTrigger value="vendite" data-testid="tab-vendite">Vendite</TabsTrigger>
           <TabsTrigger value="legenda" data-testid="tab-legenda">Legenda sigle</TabsTrigger>
         </TabsList>
 
         <TabsContent value="modelli"><ModelliTab /></TabsContent>
         <TabsContent value="preventivi"><PreventiviTab /></TabsContent>
+        <TabsContent value="vendite"><VenditeTab /></TabsContent>
         <TabsContent value="legenda"><LegendaTab /></TabsContent>
       </Tabs>
     </div>
