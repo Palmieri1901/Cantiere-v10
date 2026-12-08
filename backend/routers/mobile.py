@@ -1,5 +1,5 @@
 """API pubbliche per l'app dipendenti (PWA / Android). Autenticazione via header X-Api-Key."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
@@ -93,6 +93,40 @@ async def invia_lavori(payload: LavoriBatch, dip: dict = Depends(get_dipendente)
             a.pop("prezzo_unitario", None)
     nuovi = await inserisci_pending(payload.lavori, dip, "api")
     return {"ok": True, "ricevuti": len(payload.lavori), "nuovi": nuovi}
+
+
+CAMPI_CODA = ("client_uid", "cliente_id", "cliente_nome", "nuovo_cliente", "data", "tipo", "descrizione", "ore", "materiali",
+              "articoli_magazzino", "articoli_liberi", "inviato", "inviato_at", "via_qr", "modificato_at", "created_at")
+
+
+@router.put("/coda")
+async def salva_copia_coda(payload: LavoriBatch, dip: dict = Depends(get_dipendente)):
+    """Copia sul server dell'elenco Invii del telefono, per ritrovarlo se l'app viene reinstallata."""
+    lavori = [{k: x.get(k) for k in CAMPI_CODA if k in x} for x in payload.lavori if x.get("client_uid")][:1000]
+    await db.mobile_coda.update_one({"dipendente_id": dip["id"]}, {"$set": {"dipendente_id": dip["id"], "dipendente_nome": dip.get("nome", ""), "lavori": lavori,
+                                     "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    return {"ok": True, "salvati": len(lavori)}
+
+
+@router.get("/coda")
+async def recupera_coda(dip: dict = Depends(get_dipendente)):
+    """Elenco Invii da ripristinare: la copia del telefono più i lavori che il cantiere ha già ricevuto da questo dipendente."""
+    copia = await db.mobile_coda.find_one({"dipendente_id": dip["id"]}, {"_id": 0}) or {}
+    lavori = list(copia.get("lavori") or [])
+    ricevuti = await db.lavori_pending.find({"dipendente_id": dip["id"], "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()}},
+                                            {"_id": 0}).sort("created_at", -1).to_list(150)
+    per_uid = {x["client_uid"]: x for x in lavori}
+    for r in ricevuti:
+        x = per_uid.get(r["client_uid"])
+        if x:
+            x.update({"inviato": True, "inviato_at": x.get("inviato_at") or r.get("created_at")})
+            continue
+        nuovo = {k: r.get(k) for k in CAMPI_CODA if k in r}
+        nuovo.update({"inviato": True, "inviato_at": r.get("created_at")})
+        lavori.append(nuovo)
+    lavori.sort(key=lambda x: (x.get("data") or "", x.get("inviato_at") or x.get("created_at") or ""), reverse=True)
+    lavori.sort(key=lambda x: bool(x.get("inviato")))
+    return {"lavori": lavori, "copia_del": copia.get("updated_at")}
 
 
 LISTINI_PUBBLICI = {

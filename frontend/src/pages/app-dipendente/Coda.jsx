@@ -9,7 +9,7 @@ import { Send, QrCode, Trash2, Check, ChevronLeft, ChevronRight, Pencil } from "
 
 const CHUNK = 6;
 
-export default function Coda({ coda, setCoda, onSync, syncing, online, onModifica }) {
+export default function Coda({ coda, setCoda, onSync, onRecupera, syncing, online, onModifica }) {
   const [qr, setQr] = useState(false);
   const [page, setPage] = useState(0);
   const [scelti, setScelti] = useState([]); // client_uid dei lavori spuntati
@@ -85,6 +85,8 @@ export default function Coda({ coda, setCoda, onSync, syncing, online, onModific
         </div>
       )}
       {coda.some((x) => x.inviato) && <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={pulisci} data-testid="btn-pulisci-inviati">Rimuovi i lavori già inviati</Button>}
+      <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={onRecupera} disabled={!online} data-testid="btn-recupera-coda">Recupera i lavori salvati sul cantiere</Button>
+      <p className="text-[11px] text-muted-foreground text-center" data-testid="coda-copia-info">Quando sei online l'elenco viene copiato sul cantiere: se reinstalli l'app torna da solo. I lavori salvati senza rete vengono copiati appena torna la connessione.</p>
 
       <Dialog open={qr} onOpenChange={setQr}>
         <DialogContent className="max-w-sm" data-testid="qr-dialog-mobile">

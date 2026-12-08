@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { mobileStore, mobileApi } from "@/lib/mobileStore";
+import { mobileStore, mobileApi, unisciCoda } from "@/lib/mobileStore";
 import LoginKey from "@/pages/app-dipendente/LoginKey";
 import NuovoLavoro from "@/pages/app-dipendente/NuovoLavoro";
 import Coda from "@/pages/app-dipendente/Coda";
@@ -66,7 +66,36 @@ export default function AppDipendente() {
 
   useEffect(() => { if (logged && online) aggiornaDati(true); }, [logged]);
 
-  const salvaCoda = (c) => { mobileStore.setCoda(c); setCoda(c); };
+  const salvaCoda = (c) => { mobileStore.setCoda(c); setCoda(c); copiaSulServer(c); };
+  const copiaSulServer = (c) => {
+    if (mobileStore.codaVerificata()) mobileApi().put("/coda", { lavori: c }).catch(() => { /* offline: riprova al ritorno della rete */ });
+  };
+  // Dopo una reinstallazione recupera dal server l'elenco Invii, poi tiene la copia aggiornata
+  const allineaCoda = async (manuale) => {
+    try {
+      const locale = mobileStore.coda();
+      if (manuale || !mobileStore.codaVerificata()) {
+        const r = await mobileApi().get("/coda");
+        const unita = unisciCoda(locale, r.data.lavori || []);
+        const recuperati = unita.length - locale.length;
+        mobileStore.setCoda(unita); setCoda(unita); mobileStore.setCodaVerificata();
+        if (recuperati > 0) toast.success(recuperati === 1 ? "Recuperato 1 lavoro dal cantiere" : `Recuperati ${recuperati} lavori dal cantiere`);
+        else if (manuale) toast.info("Nessun altro lavoro da recuperare");
+        await mobileApi().put("/coda", { lavori: unita });
+      } else {
+        await mobileApi().put("/coda", { lavori: locale });
+      }
+    } catch { if (manuale) toast.error("Recupero non riuscito: sei online?"); }
+  };
+  useEffect(() => {
+    if (!logged) return;
+    navigator.storage?.persist?.().catch(() => {});
+    allineaCoda(false);
+    const on = () => allineaCoda(false);
+    window.addEventListener("online", on);
+    return () => window.removeEventListener("online", on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logged]);
 
   const pendenti = coda.filter((x) => !x.inviato).length;
 
@@ -127,7 +156,7 @@ export default function AppDipendente() {
         {view === "calendario" && <CalendarioMobile />}
         {view === "ddt" && <DdtDestinazioneMobile />}
         {view === "lavagna" && <div className="space-y-3" data-testid="lavagna-mobile"><h2 className="font-display text-2xl font-semibold flex items-center gap-2"><ClipboardList className="w-6 h-6 text-primary" /> Lavagna</h2><Lavagna client={mobileApi()} basePath="/lavagna" compact /></div>}
-        {view === "coda" && <Coda coda={coda} setCoda={salvaCoda} onSync={sincronizza} syncing={syncing} online={online} onModifica={(x) => { setInModifica(x); setView("nuovo"); }} />}
+        {view === "coda" && <Coda coda={coda} setCoda={salvaCoda} onSync={sincronizza} onRecupera={() => allineaCoda(true)} syncing={syncing} online={online} onModifica={(x) => { setInModifica(x); setView("nuovo"); }} />}
       </main>
 
       <nav className="fixed bottom-0 left-0 right-0 max-w-lg mx-auto flex border-t border-border/60 bg-card">
