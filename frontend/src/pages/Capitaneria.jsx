@@ -11,6 +11,7 @@ import { Anchor, Settings, FileText, Send, Archive } from "lucide-react";
 import ComunicazioneForm, { PORTI, nuovaComunicazione } from "@/pages/capitaneria/ComunicazioneForm";
 import ArchivioPorto from "@/pages/capitaneria/ArchivioPorto";
 import ImpostazioniCapitaneria from "@/pages/capitaneria/ImpostazioniCapitaneria";
+import Art68Tab from "@/pages/capitaneria/Art68Tab";
 
 export default function Capitaneria() {
   const [settings, setSettings] = useState(null);
@@ -96,11 +97,13 @@ export default function Capitaneria() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="mb-6">
+        <TabsList className="mb-6 h-auto flex-wrap justify-start">
           {Object.entries(PORTI).map(([k, p]) => (
             <TabsTrigger key={k} value={k} data-testid={`cap-tab-${k.replace(/_/g, "-")}`}>{p.nome} <span className="ml-2 text-xs text-muted-foreground">{lista.filter((c) => c.porto === k).length}</span></TabsTrigger>
           ))}
+          <TabsTrigger value="art68" data-testid="cap-tab-art68">Prosecuzione attività art. 68</TabsTrigger>
         </TabsList>
+        <TabsContent value="art68"><Art68Tab /></TabsContent>
         {Object.entries(PORTI).map(([k, p]) => (
           <TabsContent key={k} value={k}>
             <ArchivioPorto porto={k} nome={p.nome} lista={lista.filter((c) => c.porto === k)} onNuova={nuova} onApri={setEditing} onPdf={pdfSalvata} onDuplica={duplica} onElimina={elimina} onInvia={invia} />
