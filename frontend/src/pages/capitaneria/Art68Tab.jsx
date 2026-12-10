@@ -10,6 +10,7 @@ import { WhatsAppPdfButton } from "@/components/WhatsAppPdfButton";
 import { openBlob } from "@/pages/ddt/common";
 import { Copy, FileText, Pencil, Plus, Trash2, Loader2, Archive } from "lucide-react";
 import Art68Form from "./Art68Form";
+import { Art68Promemoria } from "./Art68Promemoria";
 
 const OGGI = () => new Date().toISOString().slice(0, 10);
 const dataIt = (d) => (d ? d.split("-").reverse().join("/") : "—");
@@ -27,7 +28,8 @@ export default function Art68Tab() {
   const set = (k, v) => setEditing((p) => ({ ...p, [k]: v }));
 
   const nuova = async () => {
-    const anno = String(new Date().getFullYear());
+    const oggi = new Date();
+    const anno = String(oggi.getFullYear() + (oggi.getMonth() === 11 ? 1 : 0));
     const [u, c] = await Promise.all([api.get("/capitaneria/art68/ultima"), api.get("/cantiere")]).catch(() => [{ data: {} }, { data: {} }]);
     const base = u.data?.id ? ripulisci(u.data) : {
       qualita: "Titolare", societa: c.data?.nome || "", piva_cf: c.data?.piva || "", telefono: c.data?.telefono || "",
@@ -56,6 +58,7 @@ export default function Art68Tab() {
 
   return (
     <div className="space-y-5" data-testid="art68-tab">
+      <Art68Promemoria link={false} onPrepara={nuova} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground max-w-2xl">Allegato 3 – comunicazione annuale di prosecuzione attività (art. 68, 2° comma, Codice della Navigazione). La nuova riprende i dati dell'ultima: cambi solo quello che serve.</p>
         <Button onClick={nuova} data-testid="art68-nuova"><Plus className="w-4 h-4 mr-2" /> Nuova comunicazione</Button>

@@ -9,6 +9,7 @@ import { Sailboat, MapPin, Phone, Mail, Clock, ArrowRight, Anchor, Building2, Gl
 import { HomeModuli } from "@/pages/HomeModuli";
 import HallGestionale from "@/components/hall/HallGestionale";
 import { toast } from "sonner";
+import { Art68Promemoria } from "@/pages/capitaneria/Art68Promemoria";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
@@ -201,6 +202,7 @@ export default function Home() {
 
       {/* Backup & Ripristino */}
       <div className="max-w-6xl mx-auto px-6 md:px-10 pb-14">
+        <Art68Promemoria className="mb-4" />
         {backupInfo?.scaduto && (
           <div className="mb-4 flex flex-col sm:flex-row items-stretch sm:items-start gap-3 rounded-lg border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-900" data-testid="backup-reminder">
             <div className="flex items-start gap-3 flex-1">

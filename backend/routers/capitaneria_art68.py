@@ -1,18 +1,24 @@
 """Capitaneria: comunicazione di prosecuzione attività (art. 68, 2° comma, Codice della Navigazione) — Allegato 3."""
 import base64
 import io
+import logging
+import os
+import secrets
 import uuid
 from datetime import datetime, timezone
 from html import escape
 from typing import Optional
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from database import db
 
 router = APIRouter(prefix="/capitaneria/art68", tags=["Capitaneria art. 68"])
+cron_router = APIRouter(prefix="/api/cron")
+logger = logging.getLogger("art68")
 
 
 class Art68In(BaseModel):
@@ -70,6 +76,78 @@ async def elenco():
 async def ultima():
     """Ultima comunicazione salvata, per ricompilare la nuova con gli stessi dati."""
     return await db.capitaneria_art68.find_one({}, {"_id": 0}, sort=[("created_at", -1)]) or {}
+
+
+async def stato_rinnovo() -> dict:
+    """A dicembre: manca la comunicazione valida per l'anno dopo (va fatta entro il 31/12). Da gennaio a marzo: manca quella dell'anno in corso."""
+    oggi = datetime.now(ZoneInfo("Europe/Rome"))
+    if oggi.month == 12:
+        anno, ritardo = oggi.year + 1, False
+    elif oggi.month <= 3 and await db.capitaneria_art68.count_documents({"anno": {"$lt": oggi.year}}):
+        anno, ritardo = oggi.year, True
+    else:
+        return {"mostra": False}
+    if await db.capitaneria_art68.count_documents({"anno": anno}):
+        return {"mostra": False, "anno": anno}
+    giorni = (datetime(anno - 1, 12, 31).date() - oggi.date()).days
+    return {"mostra": True, "anno": anno, "scadenza": f"31/12/{anno - 1}", "giorni": giorni, "ritardo": ritardo}
+
+
+@router.get("/promemoria")
+async def promemoria():
+    return await stato_rinnovo()
+
+
+async def _invia_promemoria(run_id: str):
+    try:
+        s = await stato_rinnovo()
+        if not s.get("mostra"):
+            return
+        oggi = datetime.now(ZoneInfo("Europe/Rome")).strftime("%Y-%m-%d")
+        st = await db.app_settings.find_one({"id": "art68_promemoria"}, {"_id": 0}) or {}
+        if st.get("ultimo_invio") == oggi:
+            return
+        from auth import _email_amministratore
+        from email_service import send_email
+        to = await _email_amministratore()
+        if not to:
+            return
+        brand = escape(os.environ.get("EMAIL_FROM_NAME", "Gestionale GEBnautica"))
+        testo = (f"Era da fare entro il <b>{s['scadenza']}</b>: è in ritardo." if s["ritardo"]
+                 else f"Va fatta entro il <b>{s['scadenza']}</b> (mancano {s['giorni']} giorni).")
+        html = ("<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#334155;line-height:1.6\">"
+                f"<div style=\"font-size:20px;font-weight:600;color:#0f172a\">{brand}</div>"
+                f"<h2 style=\"color:#0f172a\">Promemoria: prosecuzione attività art. 68 per il {s['anno']}</h2>"
+                f"<p>Non risulta ancora la comunicazione alla Capitaneria di Porto di Portoferraio valida per il {s['anno']}. {testo}</p>"
+                "<p>Apri il gestionale → Comunicazione Capitaneria → «Prosecuzione attività art. 68» → «Nuova comunicazione»: "
+                "i dati dell'ultima comunicazione sono già compilati.</p></div>")
+        await send_email(to=to, subject=f"{brand} — Promemoria comunicazione art. 68 ({s['anno']})", html=html, fallback_proxy=True)
+        await db.app_settings.update_one({"id": "art68_promemoria"}, {"$set": {"id": "art68_promemoria", "ultimo_invio": oggi, "run_id": run_id}}, upsert=True)
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Promemoria art. 68 non inviato: {str(e)[:150]}")
+
+
+_cron_runs: set = set()
+
+
+@cron_router.post("/art68-promemoria")
+async def cron_promemoria(request: Request, bg: BackgroundTasks):
+    auth = request.headers.get("Authorization", "")
+    tok = auth[7:] if auth.startswith("Bearer ") else ""
+    if not tok or not secrets.compare_digest(tok, os.environ["WEBHOOK_CRON_SECRET"]):
+        raise HTTPException(401, "Non autorizzato")
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Body non valido")
+    run_id = request.headers.get("X-Webhook-Id") or body.get("run_id") or str(uuid.uuid4())
+    if run_id in _cron_runs:
+        return {"ok": True, "duplicate": True}
+    _cron_runs.add(run_id)
+    bg.add_task(_invia_promemoria, run_id)
+    return {"ok": True, "accepted": True}
 
 
 @router.post("")

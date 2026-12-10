@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,8 @@ import Art68Tab from "@/pages/capitaneria/Art68Tab";
 export default function Capitaneria() {
   const [settings, setSettings] = useState(null);
   const [lista, setLista] = useState([]);
-  const [tab, setTab] = useState("marina_di_campo");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get("tab") || "marina_di_campo");
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [setOpen, setSetOpen] = useState(false);
