@@ -1,0 +1,17 @@
+{
+  "summary": "Tested the 'Fermo e lavaggio motore' rimessaggio feature end to end. Backend: 11/11 pytest pass (tariffe persistence, listino PDF section, calcola-costi with FB/EB, 1 and 2 motors, toggle off regression, first motor off + second on, cliente create/PUT persistence incl. PUT without the field keeping it, toggle off reduces cost, preventivo.pdf + preventivo-contratto.pdf rows, POST /preventivo/pdf, ricalcola on isolated test year 2091 and duplica anno 2091->2092). Frontend: Tariffe section edit/save/reload works (restored to 70/110); ClienteForm toggle off by default; costs +70 FB, +110 EB, +140 for 2xFB, +180 FB+EB; fermo row in ricambi-breakdown and ricambi-breakdown-2; saving and reopening keeps the toggle checked, cost 1338 saved; the PDF preview shows the fermo rows 70,00 and 110,00 per motor. No issues found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_fermo_lavaggio_motore.py", "/app/test_reports/pytest/pytest_fermo_lavaggio.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "The PDF builder computes the fermo row from the CURRENT tariffe, not the saved value. If the tariffe change after saving, the gap goes into the 'Altri ricambi / adeguamento' row. This matches how the other ricambi work, so it is OK.",
+    "routers/clienti.py create/update still repeat the long positional calcola_costi argument lists (DRY). Consider a helper that builds the kwargs from a dict."
+  ],
+  "updated_files": ["/app/backend/tests/test_fermo_lavaggio_motore.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None kept. TEST_ clients (years 2091/2092 and one 2026 UI client) were deleted by id, along with their _cestino entries. Tariffe fermo restored to 70/110.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "test_fermo_lavaggio_motore.py uses isolated years 2091/2092 for the ricalcola/duplica tests and cleans up itself (clients by id + _cestino by doc.id). The fermo toggle testid is switch-fermo-lavaggio; the Tariffe inputs are input-costo_fermo_lavaggio_fuoribordo/entrobordo."
+}
