@@ -157,6 +157,13 @@ export default function MotoreSection({ f, update }) {
           testId="switch-lavaggio-fine"
         />
         <ToggleRow
+          label="Smaltimento rifiuti"
+          description="Cifra fissa per barca dal listino"
+          checked={f.smaltimento_attivo !== false}
+          onChange={(v) => update("smaltimento_attivo", v)}
+          testId="switch-smaltimento"
+        />
+        <ToggleRow
           label="Alaggio e varo"
           description="Richiesta alaggio + varo (sempre calcolati quando attivo)"
           checked={!!f.alaggio_varo_attivo}

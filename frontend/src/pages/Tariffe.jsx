@@ -58,6 +58,7 @@ const GROUPS = [
     fields: [
       { key: "costo_lavaggio_inizio_stagione", label: "Lavaggio inizio stagione", desc: "€ / metro · coperta e gavoni" },
       { key: "costo_lavaggio_fine_stagione", label: "Lavaggio fine stagione", desc: "€ / metro · coperta, gavoni, scafo, piede motore" },
+      { key: "costo_smaltimento_rifiuti", label: "Smaltimento rifiuti", desc: "Cifra fissa per barca" },
     ],
   },
   {

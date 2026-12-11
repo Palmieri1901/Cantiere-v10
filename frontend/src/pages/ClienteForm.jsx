@@ -93,6 +93,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
         lavaggio_inizio_attivo: f.lavaggio_inizio_attivo ? "true" : "false",
         lavaggio_fine_attivo: f.lavaggio_fine_attivo ? "true" : "false",
         fermo_lavaggio_attivo: f.fermo_lavaggio_attivo ? "true" : "false",
+        smaltimento_attivo: f.smaltimento_attivo !== false ? "true" : "false",
         secondo_motore: f.secondo_motore ? "true" : "false",
         primo_motore_attivo: f.primo_motore_attivo === false ? "false" : "true",
         potenza_motore_2: f.potenza_motore_2 || 0,
@@ -137,7 +138,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
         .catch(() => {});
     }, 250);
     return () => clearTimeout(t);
-  }, [f.lunghezza, f.tipo_sosta, f.giorni_sosta_temporanea, f.potenza_motore, f.litri_olio_motore, f.litri_olio_piede, f.numero_candele, f.numero_termostati, f.tipo_motore, f.filtro_olio_attivo, f.anodi_interni_attivo, f.anodi_esterni_attivo, f.olio_piede_attivo, f.ingrassaggio_attivo, f.antivegetativa_attiva, f.girante_attivo, f.lavaggio_inizio_attivo, f.lavaggio_fine_attivo, f.fermo_lavaggio_attivo, f.primo_motore_attivo, f.secondo_motore, f.potenza_motore_2, f.litri_olio_motore_2, f.litri_olio_piede_2, f.numero_candele_2, f.numero_termostati_2, f.tipo_motore_2, f.girante_2_attivo, f.filtro_olio_2_attivo, f.anodi_interni_2_attivo, f.anodi_esterni_2_attivo, f.olio_piede_2_attivo, f.ingrassaggio_2_attivo, f.scafo_sporco_attivo, f.copertura_attiva, f.alaggio_varo_attivo, f.destinazione_alaggio_varo, f.numero_movimenti, f.larghezza_personalizzata, f.override_costi, open]);
+  }, [f.lunghezza, f.tipo_sosta, f.giorni_sosta_temporanea, f.potenza_motore, f.litri_olio_motore, f.litri_olio_piede, f.numero_candele, f.numero_termostati, f.tipo_motore, f.filtro_olio_attivo, f.anodi_interni_attivo, f.anodi_esterni_attivo, f.olio_piede_attivo, f.ingrassaggio_attivo, f.antivegetativa_attiva, f.girante_attivo, f.lavaggio_inizio_attivo, f.lavaggio_fine_attivo, f.fermo_lavaggio_attivo, f.smaltimento_attivo, f.primo_motore_attivo, f.secondo_motore, f.potenza_motore_2, f.litri_olio_motore_2, f.litri_olio_piede_2, f.numero_candele_2, f.numero_termostati_2, f.tipo_motore_2, f.girante_2_attivo, f.filtro_olio_2_attivo, f.anodi_interni_2_attivo, f.anodi_esterni_2_attivo, f.olio_piede_2_attivo, f.ingrassaggio_2_attivo, f.scafo_sporco_attivo, f.copertura_attiva, f.alaggio_varo_attivo, f.destinazione_alaggio_varo, f.numero_movimenti, f.larghezza_personalizzata, f.override_costi, open]);
 
   // Sosta temporanea = sempre su piazzale (fuori) → attiva default alaggio/varo
   useEffect(() => {
@@ -195,7 +196,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
     (Number(f.costo_alaggio) || 0) + (Number(f.costo_varo) || 0) +
     (Number(f.costo_antivegetativa) || 0) + (Number(f.costo_manutenzione_motore) || 0) +
     (Number(f.costo_lavaggio_inizio) || 0) + (Number(f.costo_lavaggio_fine) || 0) +
-    (Number(f.costo_scafo_sporco) || 0) +
+    (Number(f.costo_scafo_sporco) || 0) + (Number(f.costo_smaltimento) || 0) +
     (Number(f.costo_movimentazione) || 0) + (Number(f.costo_taccaggio) || 0) + totaleExtra;
 
   const save = async () => {
@@ -231,6 +232,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
       lavaggio_inizio_attivo: !!f.lavaggio_inizio_attivo,
       lavaggio_fine_attivo: !!f.lavaggio_fine_attivo,
       fermo_lavaggio_attivo: !!f.fermo_lavaggio_attivo,
+      smaltimento_attivo: f.smaltimento_attivo !== false,
       secondo_motore: !!f.secondo_motore,
       primo_motore_attivo: f.primo_motore_attivo !== false,
       potenza_motore_2: Number(f.potenza_motore_2) || 0,
@@ -253,6 +255,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
       costo_manutenzione_motore: Number(f.costo_manutenzione_motore) || 0,
       costo_lavaggio_inizio: Number(f.costo_lavaggio_inizio) || 0,
       costo_lavaggio_fine: Number(f.costo_lavaggio_fine) || 0,
+      costo_smaltimento: Number(f.costo_smaltimento) || 0,
       costo_scafo_sporco: Number(f.costo_scafo_sporco) || 0,
       lavorazioni_extra: (Array.isArray(f.lavorazioni_extra) ? f.lavorazioni_extra : [])
         .filter((it) => !it?.tipo || f.tipo_sosta === "fuori_sede")
@@ -476,6 +479,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
               )}
               <CostField label="Lavaggio inizio stagione" sotto="coperta e gavoni" value={f.costo_lavaggio_inizio} onChange={(v) => update("costo_lavaggio_inizio", v)} disabled={!f.override_costi} testId="costo-lavaggio-inizio" />
               <CostField label="Lavaggio fine stagione" sotto="coperta, gavoni, scafo, piede motore" value={f.costo_lavaggio_fine} onChange={(v) => update("costo_lavaggio_fine", v)} disabled={!f.override_costi} testId="costo-lavaggio-fine" />
+              <CostField label="Smaltimento rifiuti" value={f.costo_smaltimento} onChange={(v) => update("costo_smaltimento", v)} disabled={!f.override_costi} testId="costo-smaltimento" />
               <CostField label="Manutenzione motore" value={f.costo_manutenzione_motore} onChange={(v) => update("costo_manutenzione_motore", v)} disabled={!f.override_costi} testId="costo-manutenzione" />
               {isFuori && <CostField label="Copertura" value={f.costo_copertura} onChange={(v) => update("costo_copertura", v)} disabled={!f.override_costi} testId="costo-copertura" />}
               {f.alaggio_varo_attivo && (

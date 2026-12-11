@@ -87,7 +87,7 @@ export default function DatiBancariTab({ dati, onSaved, anteprima }) {
   );
 }
 
-const KEYS = ["costo_sosta", "costo_movimentazione", "costo_taccaggio", "costo_copertura", "costo_alaggio", "costo_varo", "costo_antivegetativa", "costo_scafo_sporco", "costo_lavaggio_inizio", "costo_lavaggio_fine", "costo_manutenzione_motore"];
+const KEYS = ["costo_sosta", "costo_movimentazione", "costo_taccaggio", "costo_copertura", "costo_alaggio", "costo_varo", "costo_antivegetativa", "costo_scafo_sporco", "costo_lavaggio_inizio", "costo_lavaggio_fine", "costo_smaltimento", "costo_manutenzione_motore"];
 function totaleCliente(c) {
   const extra = (c.lavorazioni_extra || []).reduce((s, it) => s + (Number(it?.prezzo) || 0), 0);
   return KEYS.reduce((s, k) => s + (Number(c[k]) || 0), 0) + extra + (Number(c.costo_lavori) || 0);

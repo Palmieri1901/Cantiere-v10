@@ -27,6 +27,7 @@ const CATEGORIES = [
   { key: "antivegetativa",        label: "Incasso antivegetativa",       icon: Droplets,     color: CAT_COLORS[4] },
   { key: "scafo_sporco",          label: "Magg. scafo sporco",           icon: ShieldAlert,  color: CAT_COLORS[5] },
   { key: "lavaggi",               label: "Incasso lavaggi stagionali",   icon: Droplets,     color: CAT_COLORS[6] },
+  { key: "smaltimento_rifiuti",   label: "Smaltimento rifiuti",          icon: Container,    color: "#7E8A5A" },
   { key: "manutenzione_motore",   label: "Incasso manutenzione motori",  icon: Wrench,       color: CAT_COLORS[7] },
   { key: "lavorazioni_extra",     label: "Lavorazioni extra",            icon: Wrench,       color: CAT_COLORS[8] },
 ];

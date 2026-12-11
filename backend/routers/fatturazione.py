@@ -19,7 +19,7 @@ router = APIRouter(prefix="/fatturazione")
 BASE = "https://api-v2.fattureincloud.it"
 COST_KEYS = [("Sosta", "costo_sosta"), ("Movimentazione", "costo_movimentazione"), ("Taccaggio", "costo_taccaggio"), ("Copertura", "costo_copertura"),
              ("Alaggio", "costo_alaggio"), ("Varo", "costo_varo"), ("Antivegetativa", "costo_antivegetativa"), ("Magg. scafo sporco", "costo_scafo_sporco"),
-             ("Lavaggio inizio stagione", "costo_lavaggio_inizio"), ("Lavaggio fine stagione", "costo_lavaggio_fine"), ("Manutenzione motore", "costo_manutenzione_motore")]
+             ("Lavaggio inizio stagione", "costo_lavaggio_inizio"), ("Lavaggio fine stagione", "costo_lavaggio_fine"), ("Smaltimento rifiuti", "costo_smaltimento")]
 
 
 async def _cfg() -> dict:
@@ -143,7 +143,17 @@ def _etichetta_cliente(lbl: str, k: str, anno) -> str:
 
 
 async def _righe_cliente(c: dict) -> List[dict]:
+    from helpers import get_tariffe_doc
+    from pdf_builders import dettaglio_motori
     r = [_riga(_etichetta_cliente(lbl, k, c.get("anno", "")), 1, float(c.get(k) or 0)) for lbl, k in COST_KEYS if float(c.get(k) or 0) > 0]
+    motori = dettaglio_motori(c, await get_tariffe_doc())
+    for m in motori:
+        pre = f"{m['titolo']} {int(m['potenza'])} HP" if m["potenza"] else m["titolo"]
+        r += [_riga(f"{pre} · {x['voce']}", x["qta"], x["unit"]) for x in m["righe"] if abs(x["importo"]) >= 0.01]
+    tot_mot = float(c.get("costo_manutenzione_motore") or 0)
+    diff = round(tot_mot - sum(m["subtotale"] for m in motori), 2)
+    if abs(diff) >= 0.01:
+        r.append(_riga("Manutenzione motore" if not motori else "Manutenzione motore · adeguamento", 1, diff))
     r += [_riga(x.get("descrizione") or "Lavorazione extra", 1, float(x.get("prezzo") or 0)) for x in (c.get("lavorazioni_extra") or []) if float(x.get("prezzo") or 0) > 0]
     lavori = await db.lavori.find({"cliente_id": c["id"], "data": {"$regex": f"^{c.get('anno')}"}}, {"_id": 0}).sort("data", 1).to_list(1000)
     return r + _righe_lavori(lavori)

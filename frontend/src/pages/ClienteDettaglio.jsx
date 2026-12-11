@@ -44,7 +44,7 @@ export default function ClienteDettaglio({ open, onOpenChange, cliente }) {
   const keys = [
     "costo_sosta", "costo_movimentazione", "costo_taccaggio", "costo_copertura",
     "costo_alaggio", "costo_varo", "costo_antivegetativa", "costo_scafo_sporco",
-    "costo_lavaggio_inizio", "costo_lavaggio_fine", "costo_manutenzione_motore",
+    "costo_lavaggio_inizio", "costo_lavaggio_fine", "costo_smaltimento", "costo_manutenzione_motore",
   ];
   const totale = keys.reduce((s, k) => s + (Number(c[k]) || 0), 0) + tot_extra + (Number(c.costo_lavori) || 0);
   const lav_storico = (Array.isArray(c.lavori_storico) ? c.lavori_storico : []).filter((l) => Number(l?.costo) > 0);
@@ -113,6 +113,7 @@ export default function ClienteDettaglio({ open, onOpenChange, cliente }) {
         <Row label="Magg. scafo sporco" value={c.costo_scafo_sporco} />
         <Row label="Lavaggio inizio stagione" sotto="coperta e gavoni" value={c.costo_lavaggio_inizio} />
         <Row label="Lavaggio fine stagione" sotto="coperta, gavoni, scafo, piede motore" value={c.costo_lavaggio_fine} />
+        <Row label="Smaltimento rifiuti" value={c.costo_smaltimento} />
 
         {/* Alaggio & Varo */}
         {(c.alaggio_varo_attivo || Number(c.costo_alaggio) > 0 || Number(c.costo_varo) > 0) && (

@@ -118,7 +118,7 @@ async def _cliente(cid: Optional[str]) -> Optional[dict]:
 
 
 COST_KEYS = ("costo_sosta", "costo_movimentazione", "costo_taccaggio", "costo_copertura", "costo_alaggio", "costo_varo",
-             "costo_antivegetativa", "costo_scafo_sporco", "costo_lavaggio_inizio", "costo_lavaggio_fine", "costo_manutenzione_motore")
+             "costo_antivegetativa", "costo_scafo_sporco", "costo_lavaggio_inizio", "costo_lavaggio_fine", "costo_smaltimento", "costo_manutenzione_motore")
 
 
 def _totale_cliente(c: dict) -> float:

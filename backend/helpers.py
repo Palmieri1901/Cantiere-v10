@@ -8,6 +8,10 @@ from pydantic import BaseModel
 from database import db
 from models import Tariffe
 
+COSTI_CLIENTE = ("costo_sosta", "costo_movimentazione", "costo_taccaggio", "costo_copertura", "costo_alaggio", "costo_varo",
+                 "costo_antivegetativa", "costo_scafo_sporco", "costo_lavaggio_inizio", "costo_lavaggio_fine",
+                 "costo_smaltimento", "costo_manutenzione_motore")
+
 
 def capitalizza_nome(s: str) -> str:
     """'mario rossi' → 'Mario Rossi'; gestisce apostrofi, trattini e particelle (D'Angelo, De Luca)."""
@@ -207,7 +211,8 @@ def calcola_costi(lunghezza: float, tipo_sosta: str, t: Tariffe,
                   ingrassaggio_attivo: bool = True,
                   ingrassaggio_2_attivo: bool = True,
                   larghezza_personalizzata: float = None,
-                  fermo_lavaggio_attivo: bool = False) -> dict:
+                  fermo_lavaggio_attivo: bool = False,
+                  smaltimento_attivo: bool = True) -> dict:
     """Calcola costi automatici in base a lunghezza, tipo sosta e (uno o due) motori."""
     if primo_motore_attivo:
         manodopera = calcola_motore_labor(potenza_motore, t, tipo_motore)
@@ -261,6 +266,7 @@ def calcola_costi(lunghezza: float, tipo_sosta: str, t: Tariffe,
         "costo_ricambi_motore_2_totale": ricambi_2_tot,
         "costo_lavaggio_inizio": lav_inizio,
         "costo_lavaggio_fine": lav_fine,
+        "costo_smaltimento": round(float(t.costo_smaltimento_rifiuti or 0), 2) if smaltimento_attivo else 0.0,
         "costo_scafo_sporco": scafo_sporco,
         "ricambi_dettaglio": ricambi,
         "ricambi_2_dettaglio": ricambi_2,

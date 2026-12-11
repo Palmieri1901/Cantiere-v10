@@ -78,6 +78,7 @@ async def export_xlsx(anno: Optional[int] = None):
         ("Magg. scafo sporco €", "costo_scafo_sporco"),
         ("Lavaggio inizio €", "costo_lavaggio_inizio"),
         ("Lavaggio fine €", "costo_lavaggio_fine"),
+        ("Smaltimento rifiuti €", "costo_smaltimento"),
         ("Manutenzione motore €", "costo_manutenzione_motore"),
         ("Lavorazioni extra €", "__totale_extra__"),
         ("Lavori eseguiti €", "costo_lavori"),
@@ -91,7 +92,7 @@ async def export_xlsx(anno: Optional[int] = None):
 
     COST_KEYS = ("costo_sosta","costo_movimentazione","costo_taccaggio","costo_copertura",
                  "costo_alaggio","costo_varo","costo_antivegetativa","costo_scafo_sporco",
-                 "costo_lavaggio_inizio","costo_lavaggio_fine","costo_manutenzione_motore")
+                 "costo_lavaggio_inizio","costo_lavaggio_fine","costo_smaltimento","costo_manutenzione_motore")
 
     def row_for(d: dict):
         tot_extra = round(sum(float((it or {}).get("prezzo") or 0) for it in (d.get("lavorazioni_extra") or [])), 2)

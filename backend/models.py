@@ -42,6 +42,7 @@ class Tariffe(BaseModel):
     costo_taccaggio_per_metro: float = 20.0
     costo_lavaggio_inizio_stagione: float = 80.0
     costo_lavaggio_fine_stagione: float = 80.0
+    costo_smaltimento_rifiuti: float = 0.0
     maggiorazione_scafo_sporco_per_metro: float = 15.0
     costo_orario_manodopera: float = 45.0
     servizi_extra: List[dict] = Field(default_factory=list)
@@ -87,6 +88,7 @@ class TariffeUpdate(BaseModel):
     costo_taccaggio_per_metro: Optional[float] = None
     costo_lavaggio_inizio_stagione: Optional[float] = None
     costo_lavaggio_fine_stagione: Optional[float] = None
+    costo_smaltimento_rifiuti: Optional[float] = None
     maggiorazione_scafo_sporco_per_metro: Optional[float] = None
     servizi_extra: Optional[List[dict]] = None
     settori_extra: Optional[List[str]] = None
@@ -152,6 +154,7 @@ class Cliente(BaseModel):
     girante_attivo: bool = True
     lavaggio_inizio_attivo: bool = True
     lavaggio_fine_attivo: bool = True
+    smaltimento_attivo: bool = True
     alaggio_varo_attivo: bool = False
     numero_movimenti: int = 1
     destinazione_alaggio_varo: str = "marina_di_campo"
@@ -165,6 +168,7 @@ class Cliente(BaseModel):
     costo_manutenzione_motore: float = 0.0
     costo_lavaggio_inizio: float = 0.0
     costo_lavaggio_fine: float = 0.0
+    costo_smaltimento: float = 0.0
     costo_scafo_sporco: float = 0.0
     costo_movimentazione: float = 0.0
     costo_taccaggio: float = 0.0
@@ -242,6 +246,7 @@ class ClienteCreate(BaseModel):
     girante_attivo: Optional[bool] = True
     lavaggio_inizio_attivo: Optional[bool] = True
     lavaggio_fine_attivo: Optional[bool] = True
+    smaltimento_attivo: Optional[bool] = None
     costo_sosta: Optional[float] = None
     costo_copertura: Optional[float] = None
     costo_alaggio: Optional[float] = None
@@ -255,6 +260,7 @@ class ClienteCreate(BaseModel):
     costo_manutenzione_motore: Optional[float] = None
     costo_lavaggio_inizio: Optional[float] = None
     costo_lavaggio_fine: Optional[float] = None
+    costo_smaltimento: Optional[float] = None
     costo_scafo_sporco: Optional[float] = None
     costo_movimentazione: Optional[float] = None
     costo_taccaggio: Optional[float] = None

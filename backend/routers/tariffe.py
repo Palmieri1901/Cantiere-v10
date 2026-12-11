@@ -104,6 +104,7 @@ async def ricalcola_costi_anno(anno: int):
                 bool(c.get("ingrassaggio_2_attivo", True)),
                 c.get("larghezza_personalizzata") or None,
                 fermo_lavaggio_attivo=bool(c.get("fermo_lavaggio_attivo", False)),
+                smaltimento_attivo=c.get("smaltimento_attivo", True) is not False,
             )
             auto_costi.pop("ricambi_dettaglio", None)
             auto_costi.pop("ricambi_2_dettaglio", None)
@@ -233,6 +234,7 @@ async def listino_prezzi_pdf():
             ("Maggiorazione scafo sporco", "maggiorazione_scafo_sporco_per_metro", "€ / metro"),
             ("Lavaggio inizio stagione", "costo_lavaggio_inizio_stagione", "€ / metro"),
             ("Lavaggio fine stagione", "costo_lavaggio_fine_stagione", "€ / metro"),
+            ("Smaltimento rifiuti", "costo_smaltimento_rifiuti", "per barca"),
         ]),
         ("MANODOPERA GENERICA", [
             ("Manodopera oraria (riparazioni e interventi)", "costo_orario_manodopera", "€ / ora"),

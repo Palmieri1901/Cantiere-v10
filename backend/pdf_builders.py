@@ -15,8 +15,71 @@ from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
 from xml.sax.saxutils import escape
 
-from helpers import _euro, tariffa_fermo_lavaggio
+from helpers import _euro, tariffa_fermo_lavaggio, COSTI_CLIENTE
 from models import Tariffe
+
+
+def _righe_un_motore(doc: dict, t: Tariffe, sfx: str, tipo: str, manod: float, ric_tot: float) -> list:
+    """Voci di un motore (voce, q.tà, prezzo unitario, importo), allineate al totale ricambi salvato."""
+    g = lambda k: doc.get(f"{k}{sfx}")  # noqa: E731
+    on = lambda k: doc.get(f"{k}{sfx}_attivo") is not False  # noqa: E731
+    righe = [{"voce": "Manodopera motore", "qta_txt": "", "qta": 1, "unit": manod, "importo": manod}]
+
+    def add(voce, qta, unit, qta_txt="1"):
+        righe.append({"voce": voce, "qta_txt": qta_txt, "qta": qta, "unit": round(float(unit), 2), "importo": round(qta * float(unit), 2)})
+    litri = float(g("litri_olio_motore") or 0)
+    litri_piede = float(g("litri_olio_piede") or 1.0)
+    nc, nt = int(g("numero_candele") or 0), int(g("numero_termostati") or 0)
+    if on("girante"):
+        add("Girante", 1, t.costo_girante)
+    if litri > 0:
+        add("Olio motore", litri, t.costo_olio_motore, f"{litri:g} L")
+    if on("filtro_olio"):
+        add("Filtro olio", 1, t.costo_filtro_olio)
+    if nc > 0:
+        add("Candele", nc, t.costo_candela, str(nc))
+    if nt > 0:
+        add("Termostato", nt, t.costo_termostato, str(nt))
+    if on("olio_piede") and litri_piede > 0:
+        add("Olio piede", litri_piede, t.costo_olio_piede, f"{litri_piede:g} L")
+    if on("anodi_interni"):
+        add("Kit anodi interni", 1, t.costo_anodi_interni)
+    if on("anodi_esterni"):
+        add("Kit anodi esterni", 1, t.costo_anodi_esterni)
+    if on("ingrassaggio"):
+        add("Ingrassaggio", 1, t.costo_ingrassaggio)
+    if doc.get("fermo_lavaggio_attivo"):
+        add("Fermo e lavaggio motore (invernaggio)", 1, tariffa_fermo_lavaggio(t, tipo))
+    ric_rows = round(sum(r["importo"] for r in righe[1:]), 2)
+    diff = round(float(ric_tot) - ric_rows, 2) if ric_tot is not None else 0
+    if abs(diff) >= 0.01:
+        righe.append({"voce": "Ricambi e materiali di consumo" if ric_rows == 0 else "Altri ricambi / adeguamento", "qta_txt": "", "qta": 1, "unit": diff, "importo": diff})
+    return righe
+
+
+def dettaglio_motori(doc: dict, t: Tariffe) -> list:
+    """Dettaglio della manutenzione motore per PDF e proforma: uno o due motori con voci e importi."""
+    manod, ric = float(doc.get("costo_manodopera_motore") or 0), float(doc.get("costo_ricambi_totale") or 0)
+    manod2, ric2 = float(doc.get("costo_manodopera_motore_2") or 0), float(doc.get("costo_ricambi_motore_2_totale") or 0)
+    due = bool(doc.get("secondo_motore"))
+    if not (manod > 0 or ric > 0 or manod2 > 0 or ric2 > 0):
+        return []
+    tot_doc = float(doc.get("costo_manutenzione_motore") or 0)
+    # Con un solo motore il dettaglio quadra con la voce 'Manutenzione motore' (anche se impostata a mano)
+    ric_1 = round(tot_doc - manod, 2) if (not due and tot_doc > 0) else (None if due and tot_doc > 0 else ric)
+    r1 = _righe_un_motore(doc, t, "", doc.get("tipo_motore") or "fuoribordo", manod, ric_1)
+    out = [{"titolo": "1° Motore" if due else "Motore", "potenza": float(doc.get("potenza_motore") or 0),
+            "righe": r1, "subtotale": round(sum(x["importo"] for x in r1), 2)}]
+    if due:
+        # Con due motori il dettaglio quadra con il totale salvato della manutenzione motore
+        r2 = _righe_un_motore(doc, t, "_2", doc.get("tipo_motore_2") or "fuoribordo", manod2, None if tot_doc > 0 else ric2)
+        if tot_doc > 0:
+            diff = round(tot_doc - out[0]["subtotale"] - sum(x["importo"] for x in r2), 2)
+            if abs(diff) >= 0.01:
+                r2.append({"voce": "Altri ricambi / adeguamento", "qta_txt": "", "qta": 1, "unit": diff, "importo": diff})
+        out.append({"titolo": "2° Motore", "potenza": float(doc.get("potenza_motore_2") or 0),
+                    "righe": r2, "subtotale": round(sum(x["importo"] for x in r2), 2)})
+    return out
 
 
 def intestazione_cliente(c: dict, nome_default: str) -> str:
@@ -128,6 +191,7 @@ def _build_storico_pdf(docs: list, cantiere_doc: dict) -> bytes:
         ("Magg. scafo sporco", "costo_scafo_sporco"),
         ("Lavaggio inizio stagione (coperta e gavoni)", "costo_lavaggio_inizio"),
         ("Lavaggio fine stagione (coperta, gavoni, scafo, piede motore)", "costo_lavaggio_fine"),
+        ("Smaltimento rifiuti", "costo_smaltimento"),
         ("Manutenzione motore", "costo_manutenzione_motore"),
     ]
     totale_generale = 0.0
@@ -370,6 +434,7 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
     add("Magg. scafo sporco", "costo_scafo_sporco")
     add("Lavaggio inizio stagione", "costo_lavaggio_inizio")
     add("Lavaggio fine stagione", "costo_lavaggio_fine")
+    add("Smaltimento rifiuti", "costo_smaltimento")
     add("Manutenzione motore", "costo_manutenzione_motore")
     lav_extra = doc.get("lavorazioni_extra") or []
     tot_extra = round(sum(float((it or {}).get("prezzo") or 0) for it in lav_extra), 2)
@@ -383,7 +448,7 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
                 voci.append([f"Lavoro {l.get('data') or ''} · {titolo}", ""])
             else:
                 voci.append([f"    · {titolo}{(' ' + qta) if qta else ''}{(' × ' + _euro(pu)) if pu else ''}", _euro(imp)])
-    totale = sum(float(doc.get(k) or 0) for k in ("costo_sosta","costo_movimentazione","costo_taccaggio","costo_copertura","costo_alaggio","costo_varo","costo_antivegetativa","costo_scafo_sporco","costo_lavaggio_inizio","costo_lavaggio_fine","costo_manutenzione_motore")) + tot_extra + tot_lavori
+    totale = sum(float(doc.get(k) or 0) for k in COSTI_CLIENTE) + tot_extra + tot_lavori
 
     if not voci:
         voci = [["Nessun costo configurato", "—"]]
@@ -413,47 +478,9 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
     ]))
     elems.append(costi_tbl)
 
-    manodopera = float(doc.get("costo_manodopera_motore") or 0)
-    ricambi_tot = float(doc.get("costo_ricambi_totale") or 0)
-    has_motore_2 = bool(doc.get("secondo_motore"))
-    manodopera_2 = float(doc.get("costo_manodopera_motore_2") or 0)
-    ricambi_2_tot = float(doc.get("costo_ricambi_motore_2_totale") or 0)
-
-    def _build_motore_table(title_txt, potenza, litri, litri_piede, nc, nt, girante_on, manod, ric_tot, flags):
-        rows = [
-            ["Manodopera motore", "", _euro(manod)],
-        ]
-        ric_rows = 0.0
-        def add_ric(label_txt, qta, val):
-            nonlocal ric_rows
-            rows.append([label_txt, qta, _euro(val)])
-            ric_rows += float(val)
-        if girante_on:
-            add_ric("Girante", "1", t_current.costo_girante)
-        if litri > 0:
-            add_ric("Olio motore", f"{litri:g} L", litri * t_current.costo_olio_motore)
-        if flags.get("filtro_olio"):
-            add_ric("Filtro olio", "1", t_current.costo_filtro_olio)
-        if nc > 0:
-            add_ric("Candele", str(nc), nc * t_current.costo_candela)
-        if nt > 0:
-            add_ric("Termostato", str(nt), nt * t_current.costo_termostato)
-        if flags.get("olio_piede") and litri_piede > 0:
-            add_ric("Olio piede", f"{litri_piede:g} L", litri_piede * t_current.costo_olio_piede)
-        if flags.get("anodi_interni"):
-            add_ric("Kit anodi interni", "1", t_current.costo_anodi_interni)
-        if flags.get("anodi_esterni"):
-            add_ric("Kit anodi esterni", "1", t_current.costo_anodi_esterni)
-        if flags.get("ingrassaggio"):
-            add_ric("Ingrassaggio", "1", t_current.costo_ingrassaggio)
-        if flags.get("fermo_lavaggio"):
-            add_ric("Fermo e lavaggio motore (invernaggio)", "1", flags["fermo_lavaggio"])
-        # Allinea il dettaglio al totale ricambi salvato (tariffe cambiate o costo impostato a mano)
-        diff = round(float(ric_tot) - ric_rows, 2)
-        if abs(diff) >= 0.01:
-            rows.append(["Ricambi e materiali di consumo" if ric_rows == 0 else "Altri ricambi / adeguamento", "", _euro(diff)])
-        subtotale = manod + ric_tot
-        header_row = [f"{title_txt} — {int(potenza) if potenza else 0} HP", "", _euro(subtotale)]
+    def _build_motore_table(m):
+        rows = [[r["voce"], r["qta_txt"], _euro(r["importo"])] for r in m["righe"]]
+        header_row = [f"{m['titolo']} — {int(m['potenza']) if m['potenza'] else 0} HP", "", _euro(m["subtotale"])]
         data = [header_row, ["VOCE", "Q.TÀ", "IMPORTO"]] + rows
         tbl = Table(data, colWidths=[116*mm, 20*mm, 50*mm])
         tbl.setStyle(TableStyle([
@@ -480,35 +507,13 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
         ]))
         return tbl
 
-    if manodopera > 0 or ricambi_tot > 0 or manodopera_2 > 0 or ricambi_2_tot > 0:
+    motori = dettaglio_motori(doc, t_current)
+    if motori:
         elems.append(Paragraph("DETTAGLIO MANUTENZIONE MOTORE", h2))
-        nc = int(doc.get("numero_candele") or 0)
-        nt = int(doc.get("numero_termostati") or 0)
-        girante_attivo = doc.get("girante_attivo") is not False
-        litri = float(doc.get("litri_olio_motore") or 0)
-        potenza_1 = float(doc.get("potenza_motore") or 0)
-        motore_1_label = "1° Motore" if has_motore_2 else "Motore"
-        litri_piede_1 = float(doc.get("litri_olio_piede") or 1.0)
-        flags_1 = {k: doc.get(f"{k}_attivo") is not False for k in ("filtro_olio", "olio_piede", "anodi_interni", "anodi_esterni", "ingrassaggio")}
-        if doc.get("fermo_lavaggio_attivo"):
-            flags_1["fermo_lavaggio"] = tariffa_fermo_lavaggio(t_current, doc.get("tipo_motore") or "fuoribordo")
-        motore_tot_doc = float(doc.get("costo_manutenzione_motore") or 0)
-        # Con un solo motore il dettaglio deve quadrare con la voce 'Manutenzione motore' del preventivo (anche se impostata a mano)
-        ric_1 = round(motore_tot_doc - manodopera, 2) if (not has_motore_2 and motore_tot_doc > 0) else ricambi_tot
-        elems.append(_build_motore_table(motore_1_label, potenza_1, litri, litri_piede_1, nc, nt, girante_attivo, manodopera, ric_1, flags_1))
-
-        if has_motore_2:
-            elems.append(Spacer(1, 1*mm))
-            nc2 = int(doc.get("numero_candele_2") or 0)
-            nt2 = int(doc.get("numero_termostati_2") or 0)
-            girante_2 = doc.get("girante_2_attivo") is not False
-            litri2 = float(doc.get("litri_olio_motore_2") or 0)
-            litri_piede_2 = float(doc.get("litri_olio_piede_2") or 1.0)
-            potenza_2 = float(doc.get("potenza_motore_2") or 0)
-            flags_2 = {k: doc.get(f"{k}_2_attivo") is not False for k in ("filtro_olio", "olio_piede", "anodi_interni", "anodi_esterni", "ingrassaggio")}
-            if doc.get("fermo_lavaggio_attivo"):
-                flags_2["fermo_lavaggio"] = tariffa_fermo_lavaggio(t_current, doc.get("tipo_motore_2") or "fuoribordo")
-            elems.append(_build_motore_table("2° Motore", potenza_2, litri2, litri_piede_2, nc2, nt2, girante_2, manodopera_2, ricambi_2_tot, flags_2))
+        for i, m in enumerate(motori):
+            if i:
+                elems.append(Spacer(1, 1*mm))
+            elems.append(_build_motore_table(m))
 
     if lav_extra and tot_extra > 0:
         elems.append(Paragraph("LAVORAZIONI EXTRA", h2))

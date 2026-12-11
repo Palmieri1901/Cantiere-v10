@@ -37,6 +37,7 @@ async def report_incassi(anno: Optional[int] = None):
     incasso_scafo_sporco = s("costo_scafo_sporco")
     incasso_lavaggio_inizio = s("costo_lavaggio_inizio")
     incasso_lavaggio_fine = s("costo_lavaggio_fine")
+    incasso_smaltimento = s("costo_smaltimento")
     incasso_motore = s("costo_manutenzione_motore")
     incasso_lavorazioni_extra = round(sum(_totale_extra(d) for d in docs), 2)
 
@@ -47,7 +48,7 @@ async def report_incassi(anno: Optional[int] = None):
         incasso_sosta + incasso_movimentazione + incasso_taccaggio +
         incasso_alaggio + incasso_varo + incasso_coperture +
         incasso_antivegetativa + incasso_scafo_sporco +
-        incasso_lavaggio_inizio + incasso_lavaggio_fine +
+        incasso_lavaggio_inizio + incasso_lavaggio_fine + incasso_smaltimento +
         incasso_motore + incasso_lavorazioni_extra, 2
     )
 
@@ -59,7 +60,7 @@ async def report_incassi(anno: Optional[int] = None):
                 "costo_sosta","costo_movimentazione","costo_taccaggio",
                 "costo_alaggio","costo_varo","costo_copertura",
                 "costo_antivegetativa","costo_scafo_sporco",
-                "costo_lavaggio_inizio","costo_lavaggio_fine",
+                "costo_lavaggio_inizio","costo_lavaggio_fine","costo_smaltimento",
                 "costo_manutenzione_motore"
             )) + _totale_extra(d)
             per_tipo_sosta[tipo] = round(per_tipo_sosta[tipo] + client_tot, 2)
@@ -75,6 +76,7 @@ async def report_incassi(anno: Optional[int] = None):
             "antivegetativa": incasso_antivegetativa,
             "scafo_sporco": incasso_scafo_sporco,
             "lavaggi": round(incasso_lavaggio_inizio + incasso_lavaggio_fine, 2),
+            "smaltimento_rifiuti": incasso_smaltimento,
             "manutenzione_motore": incasso_motore,
             "lavorazioni_extra": incasso_lavorazioni_extra,
         },
@@ -114,7 +116,7 @@ async def report_pagamenti(anno: Optional[int] = None):
             "costo_sosta","costo_movimentazione","costo_taccaggio",
             "costo_copertura","costo_alaggio","costo_varo",
             "costo_antivegetativa","costo_scafo_sporco",
-            "costo_lavaggio_inizio","costo_lavaggio_fine",
+            "costo_lavaggio_inizio","costo_lavaggio_fine","costo_smaltimento",
             "costo_manutenzione_motore"
         )) + _totale_extra(d)
         result.append({
@@ -159,7 +161,7 @@ async def report_pagamenti_pdf(anno: Optional[int] = None, stato: str = "tutti")
             "costo_sosta","costo_movimentazione","costo_taccaggio",
             "costo_copertura","costo_alaggio","costo_varo",
             "costo_antivegetativa","costo_scafo_sporco",
-            "costo_lavaggio_inizio","costo_lavaggio_fine",
+            "costo_lavaggio_inizio","costo_lavaggio_fine","costo_smaltimento",
             "costo_manutenzione_motore"
         )) + _totale_extra(d)
         rows_all.append({

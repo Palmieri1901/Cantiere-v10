@@ -36,6 +36,7 @@ async def stats(anno: Optional[int] = None):
             d.get("costo_lavaggio_inizio", 0) or 0,
             d.get("costo_lavaggio_fine", 0) or 0,
             d.get("costo_scafo_sporco", 0) or 0,
+            d.get("costo_smaltimento", 0) or 0,
         ])
         entrate_totali += _totale_extra(d)
 
