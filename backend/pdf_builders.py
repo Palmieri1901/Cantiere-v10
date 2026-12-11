@@ -28,7 +28,7 @@ def _righe_un_motore(doc: dict, t: Tariffe, sfx: str, tipo: str, manod: float, r
     def add(voce, qta, unit, qta_txt="1"):
         righe.append({"voce": voce, "qta_txt": qta_txt, "qta": qta, "unit": round(float(unit), 2), "importo": round(qta * float(unit), 2)})
     litri = float(g("litri_olio_motore") or 0)
-    litri_piede = float(g("litri_olio_piede") or 1.0)
+    litri_piede = float(g("litri_olio_piede") or 0)
     nc, nt = int(g("numero_candele") or 0), int(g("numero_termostati") or 0)
     if on("girante"):
         add("Girante", 1, t.costo_girante)
@@ -67,14 +67,16 @@ def dettaglio_motori(doc: dict, t: Tariffe) -> list:
     tot_doc = float(doc.get("costo_manutenzione_motore") or 0)
     # Con un solo motore il dettaglio quadra con la voce 'Manutenzione motore' (anche se impostata a mano)
     ric_1 = round(tot_doc - manod, 2) if (not due and tot_doc > 0) else (None if due and tot_doc > 0 else ric)
-    r1 = _righe_un_motore(doc, t, "", doc.get("tipo_motore") or "fuoribordo", manod, ric_1)
-    out = [{"titolo": "1° Motore" if due else "Motore", "potenza": float(doc.get("potenza_motore") or 0),
-            "righe": r1, "subtotale": round(sum(x["importo"] for x in r1), 2)}]
+    out = []
+    if doc.get("primo_motore_attivo") is not False:
+        r1 = _righe_un_motore(doc, t, "", doc.get("tipo_motore") or "fuoribordo", manod, ric_1)
+        out.append({"titolo": "1° Motore" if due else "Motore", "potenza": float(doc.get("potenza_motore") or 0),
+                    "righe": r1, "subtotale": round(sum(x["importo"] for x in r1), 2)})
     if due:
         # Con due motori il dettaglio quadra con il totale salvato della manutenzione motore
         r2 = _righe_un_motore(doc, t, "_2", doc.get("tipo_motore_2") or "fuoribordo", manod2, None if tot_doc > 0 else ric2)
         if tot_doc > 0:
-            diff = round(tot_doc - out[0]["subtotale"] - sum(x["importo"] for x in r2), 2)
+            diff = round(tot_doc - sum(m["subtotale"] for m in out) - sum(x["importo"] for x in r2), 2)
             if abs(diff) >= 0.01:
                 r2.append({"voce": "Altri ricambi / adeguamento", "qta_txt": "", "qta": 1, "unit": diff, "importo": diff})
         out.append({"titolo": "2° Motore", "potenza": float(doc.get("potenza_motore_2") or 0),

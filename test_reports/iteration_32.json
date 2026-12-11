@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the 'Smaltimento rifiuti' charge and the engine-maintenance breakdown in the PDF and Fatture in Cloud proforma. Backend: 7 of 8 new pytest tests pass. Passing: tariff persists; calcola-costi on/off gives 25/0; client default on; PUT off persists, and a PUT without the field keeps it off; override sets a manual value (40); report category is present and categories sum to the total; pagamenti total includes the charge; Excel has the 'Smaltimento rifiuti €' column; CSV has a raw costo_smaltimento column like all other CSV columns; PDF has the Smaltimento row, DETTAGLIO MANUTENZIONE MOTORE, all item names and 2° Motore; proforma _righe_cliente (called in-process, nothing sent to FIC) has no single 'Manutenzione motore' row, has '<Motore N HP> · <voce>' rows whose sum equals costo_manutenzione_motore for 1 motor, 2 motors and override totals (with adjustment rows), plus the 'Sosta annualità 2092/2093' and 'Smaltimento rifiuti' rows; ricalcola (isolated year 2093) turns a legacy client without the field into 25; duplica 2093->2094 works. Read-only check on all 25 real clients: the proforma motor rows always add up exactly. Failing: first engine turned off plus second engine on lists fake 1° Motore parts. Frontend: Tariffe field saves and persists (25); the switch is on by default; cost 25 and total +25 (2224 vs 2199); switching off removes the 25; override makes the field editable (30 -> total 2229); the saved client keeps smaltimento_attivo true and cost 25; the list row and the detail dialog show the 'Smaltimento rifiuti 25,00 €' row; the Report page has the SMALTIMENTO RIFIUTI card. TEST DATA INCIDENT: saving the tariff in the Tariffe UI automatically runs POST /tariffe/ricalcola for the current year (2026), so 10 real 2026 clients were recalculated and got costo_smaltimento=25. Fixed: costo_smaltimento was $unset on those 10 ids, which restores their state before the test (field absent, no smaltimento_attivo). Their updated_at/_sync_ts changed, and the other cost fields were rewritten from current tariffs; before the test these clients showed no motor adjustment, so their motor costs most likely did not change. Everything I created is cleaned up: TEST_ clients and their _cestino entries deleted, years 2093/2094 empty, tariff back to 0 (set via API, so no second recalculation).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "pdf_builders.dettaglio_motori (PDF + proforma)", "issue": "If primo_motore_attivo=False and secondo_motore=True, motor 1 is still listed with Girante, Filtro olio, Olio piede, Anodi and Ingrassaggio (about 200 €, no manodopera), and motor 2 gets a negative 'Altri ricambi / adeguamento' row to compensate. The sum is right, but the invoice lines are wrong. Fix: skip motor 1 when doc.get('primo_motore_attivo') is False. No real client has this combination yet."},
+      {"endpoint": "pdf_builders._righe_un_motore", "issue": "litri_olio_piede uses `or 1.0`, so a saved 0 shows as 1 L. It is hidden by the adjustment row in most cases because olio_piede_attivo is usually off too."},
+      {"endpoint": "proforma for stale clients", "issue": "4 real clients (years 2027-2029) get large 'Altri ricambi / adeguamento' rows (118, 154, 70, -40 €). Their saved costo_ricambi_totale no longer matches flags × current tariffs. Example: 40 HP, only ingrassaggio on, ricambi 133 vs 15 rebuilt. The proforma then shows a 118 € opaque line, against the user's request for an itemised list. Consider saving ricambi_dettaglio/ricambi_2_dettaglio on the client at save time (they are popped today) and building the rows from those."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ClienteForm CostField Smaltimento rifiuti", "issue": "With the switch off, the backend returns costo_smaltimento 0.0 but the input shows empty instead of 0. Cosmetic: the total is right.", "selector": "[data-testid='input-costo-smaltimento']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Tariffe save", "issue": "Saving tariffs always runs a recalculation of every client of the selected year, with no confirmation (by design, the toast says 'N clienti ricalcolati'). This is how real data was changed during testing. Consider asking for confirmation or limiting it to the changed fields.", "affected_selectors": ["[data-testid='btn-salva-tariffe']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_smaltimento_dettaglio_motore.py", "/app/test_reports/pytest/smaltimento.xml"],
+  "action_items": [
+    "dettaglio_motori: skip motor 1 when primo_motore_attivo is False (PDF + proforma show fake 1° Motore parts).",
+    "Optional: save ricambi_dettaglio on the client so proforma rows match saved prices instead of large 'adeguamento' lines.",
+    "Optional: _righe_un_motore litri_olio_piede `or 1.0` -> respect 0.",
+    "Optional: show 0 instead of empty in the Smaltimento cost field when the switch is off.",
+    "Consider a confirmation before the automatic recalculation on Tariffe save."
+  ],
+  "critical_code_review_comments": [
+    "The calcola_costi positional argument list is duplicated in clienti.py (x2), tariffe.py and anni.py (~40 args each); move it to one helper that builds kwargs from a client doc.",
+    "pdf_builders.py is 886 lines and should be split."
+  ],
+  "updated_files": ["/app/backend/tests/test_smaltimento_dettaglio_motore.py"],
+  "success_rate": {"backend": "88% (7/8)", "frontend": "95%"},
+  "seed_data_creation": "None left behind. TEST_ clients were deleted by id and their _cestino entries removed. The 10 real 2026 clients touched by the automatic recalculation had costo_smaltimento unset again. Tariff costo_smaltimento_rifiuti is back to 0.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Do NOT save tariffs from the /tariffe UI during tests: it auto-runs ricalcola on the current year's real clients. Set the tariff with PUT /api/tariffe instead (no recalculation). test_smaltimento_dettaglio_motore.py uses isolated years 2093/2094, sets the smaltimento tariff to 25 at the start and 0 at teardown, and cleans up clients and _cestino. The test_proforma_rows assertion about the first motor being off is expected to fail until dettaglio_motori is fixed. Testids: switch-smaltimento, input-costo-smaltimento, input-costo_smaltimento_rifiuti; client detail is a dialog via btn-dettaglio-<id> (no /clienti/<id> route)."
+}
