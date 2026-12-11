@@ -136,8 +136,14 @@ def _righe_lavori(lavori: list) -> List[dict]:
     return out
 
 
+def _etichetta_cliente(lbl: str, k: str, anno) -> str:
+    if k == "costo_sosta" and str(anno).isdigit():
+        return f"Sosta annualità {int(anno) - 1}/{anno}"
+    return f"{lbl} · rimessaggio {anno}"
+
+
 async def _righe_cliente(c: dict) -> List[dict]:
-    r = [_riga(f"{lbl} · rimessaggio {c.get('anno', '')}", 1, float(c.get(k) or 0)) for lbl, k in COST_KEYS if float(c.get(k) or 0) > 0]
+    r = [_riga(_etichetta_cliente(lbl, k, c.get("anno", "")), 1, float(c.get(k) or 0)) for lbl, k in COST_KEYS if float(c.get(k) or 0) > 0]
     r += [_riga(x.get("descrizione") or "Lavorazione extra", 1, float(x.get("prezzo") or 0)) for x in (c.get("lavorazioni_extra") or []) if float(x.get("prezzo") or 0) > 0]
     lavori = await db.lavori.find({"cliente_id": c["id"], "data": {"$regex": f"^{c.get('anno')}"}}, {"_id": 0}).sort("data", 1).to_list(1000)
     return r + _righe_lavori(lavori)
