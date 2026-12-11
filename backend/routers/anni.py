@@ -81,6 +81,7 @@ async def apri_anno(payload: ApriAnnoRequest):
                 bool(c.get("ingrassaggio_attivo", True)),
                 bool(c.get("ingrassaggio_2_attivo", True)),
                 c.get("larghezza_personalizzata") or None,
+                fermo_lavaggio_attivo=bool(c.get("fermo_lavaggio_attivo", False)),
             )
             auto_costi.pop("ricambi_dettaglio", None)
             auto_costi.pop("ricambi_2_dettaglio", None)

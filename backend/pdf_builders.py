@@ -15,7 +15,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
 from xml.sax.saxutils import escape
 
-from helpers import _euro
+from helpers import _euro, tariffa_fermo_lavaggio
 from models import Tariffe
 
 
@@ -441,6 +441,8 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
             add_ric("Kit anodi esterni", "1", t_current.costo_anodi_esterni)
         if flags.get("ingrassaggio"):
             add_ric("Ingrassaggio", "1", t_current.costo_ingrassaggio)
+        if flags.get("fermo_lavaggio"):
+            add_ric("Fermo e lavaggio motore", "1", flags["fermo_lavaggio"])
         # Allinea il dettaglio al totale ricambi salvato (tariffe cambiate o costo impostato a mano)
         diff = round(float(ric_tot) - ric_rows, 2)
         if abs(diff) >= 0.01:
@@ -483,6 +485,8 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
         motore_1_label = "1° Motore" if has_motore_2 else "Motore"
         litri_piede_1 = float(doc.get("litri_olio_piede") or 1.0)
         flags_1 = {k: doc.get(f"{k}_attivo") is not False for k in ("filtro_olio", "olio_piede", "anodi_interni", "anodi_esterni", "ingrassaggio")}
+        if doc.get("fermo_lavaggio_attivo"):
+            flags_1["fermo_lavaggio"] = tariffa_fermo_lavaggio(t_current, doc.get("tipo_motore") or "fuoribordo")
         motore_tot_doc = float(doc.get("costo_manutenzione_motore") or 0)
         # Con un solo motore il dettaglio deve quadrare con la voce 'Manutenzione motore' del preventivo (anche se impostata a mano)
         ric_1 = round(motore_tot_doc - manodopera, 2) if (not has_motore_2 and motore_tot_doc > 0) else ricambi_tot
@@ -497,6 +501,8 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
             litri_piede_2 = float(doc.get("litri_olio_piede_2") or 1.0)
             potenza_2 = float(doc.get("potenza_motore_2") or 0)
             flags_2 = {k: doc.get(f"{k}_2_attivo") is not False for k in ("filtro_olio", "olio_piede", "anodi_interni", "anodi_esterni", "ingrassaggio")}
+            if doc.get("fermo_lavaggio_attivo"):
+                flags_2["fermo_lavaggio"] = tariffa_fermo_lavaggio(t_current, doc.get("tipo_motore_2") or "fuoribordo")
             elems.append(_build_motore_table("2° Motore", potenza_2, litri2, litri_piede_2, nc2, nt2, girante_2, manodopera_2, ricambi_2_tot, flags_2))
 
     if lav_extra and tot_extra > 0:

@@ -58,7 +58,8 @@ async def preview_costi(lunghezza: float, tipo_sosta: str,
                         olio_piede_2_attivo: bool = True,
                         ingrassaggio_attivo: bool = True,
                         ingrassaggio_2_attivo: bool = True,
-                        larghezza_personalizzata: float = None):
+                        larghezza_personalizzata: float = None,
+                        fermo_lavaggio_attivo: bool = False):
     if tipo_sosta not in ("dentro", "fuori", "fuori_sede", "temporanea"):
         raise HTTPException(400, "tipo_sosta deve essere 'dentro', 'fuori', 'fuori_sede' o 'temporanea'")
     t = await get_tariffe_doc()
@@ -76,7 +77,7 @@ async def preview_costi(lunghezza: float, tipo_sosta: str,
                          filtro_olio_attivo, anodi_interni_attivo, anodi_esterni_attivo, olio_piede_attivo,
                          filtro_olio_2_attivo, anodi_interni_2_attivo, anodi_esterni_2_attivo, olio_piede_2_attivo,
                          ingrassaggio_attivo, ingrassaggio_2_attivo,
-                         larghezza_personalizzata)
+                         larghezza_personalizzata, fermo_lavaggio_attivo=fermo_lavaggio_attivo)
 
 
 @router.get("/clienti", response_model=List[Cliente])
@@ -148,6 +149,7 @@ async def create_cliente(payload: ClienteCreate):
         bool(payload.ingrassaggio_attivo if payload.ingrassaggio_attivo is not None else True),
         bool(payload.ingrassaggio_2_attivo if payload.ingrassaggio_2_attivo is not None else True),
         (float(payload.larghezza_personalizzata) if payload.larghezza_personalizzata else None),
+        fermo_lavaggio_attivo=bool(payload.fermo_lavaggio_attivo),
     )
     auto_costi.pop("ricambi_dettaglio", None)
     auto_costi.pop("ricambi_2_dettaglio", None)
@@ -243,6 +245,7 @@ async def update_cliente(cliente_id: str, payload: ClienteCreate):
         bool(payload.ingrassaggio_attivo if payload.ingrassaggio_attivo is not None else existing.get("ingrassaggio_attivo", True)),
         bool(payload.ingrassaggio_2_attivo if payload.ingrassaggio_2_attivo is not None else existing.get("ingrassaggio_2_attivo", True)),
         (float(payload.larghezza_personalizzata) if payload.larghezza_personalizzata else (existing.get("larghezza_personalizzata") or None)),
+        fermo_lavaggio_attivo=bool(payload.fermo_lavaggio_attivo if payload.fermo_lavaggio_attivo is not None else existing.get("fermo_lavaggio_attivo", False)),
     )
     auto_costi.pop("ricambi_dettaglio", None)
     auto_costi.pop("ricambi_2_dettaglio", None)

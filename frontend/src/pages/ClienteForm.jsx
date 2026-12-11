@@ -92,6 +92,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
         girante_attivo: f.girante_attivo ? "true" : "false",
         lavaggio_inizio_attivo: f.lavaggio_inizio_attivo ? "true" : "false",
         lavaggio_fine_attivo: f.lavaggio_fine_attivo ? "true" : "false",
+        fermo_lavaggio_attivo: f.fermo_lavaggio_attivo ? "true" : "false",
         secondo_motore: f.secondo_motore ? "true" : "false",
         primo_motore_attivo: f.primo_motore_attivo === false ? "false" : "true",
         potenza_motore_2: f.potenza_motore_2 || 0,
@@ -136,7 +137,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
         .catch(() => {});
     }, 250);
     return () => clearTimeout(t);
-  }, [f.lunghezza, f.tipo_sosta, f.giorni_sosta_temporanea, f.potenza_motore, f.litri_olio_motore, f.litri_olio_piede, f.numero_candele, f.numero_termostati, f.tipo_motore, f.filtro_olio_attivo, f.anodi_interni_attivo, f.anodi_esterni_attivo, f.olio_piede_attivo, f.ingrassaggio_attivo, f.antivegetativa_attiva, f.girante_attivo, f.lavaggio_inizio_attivo, f.lavaggio_fine_attivo, f.primo_motore_attivo, f.secondo_motore, f.potenza_motore_2, f.litri_olio_motore_2, f.litri_olio_piede_2, f.numero_candele_2, f.numero_termostati_2, f.tipo_motore_2, f.girante_2_attivo, f.filtro_olio_2_attivo, f.anodi_interni_2_attivo, f.anodi_esterni_2_attivo, f.olio_piede_2_attivo, f.ingrassaggio_2_attivo, f.scafo_sporco_attivo, f.copertura_attiva, f.alaggio_varo_attivo, f.destinazione_alaggio_varo, f.numero_movimenti, f.larghezza_personalizzata, f.override_costi, open]);
+  }, [f.lunghezza, f.tipo_sosta, f.giorni_sosta_temporanea, f.potenza_motore, f.litri_olio_motore, f.litri_olio_piede, f.numero_candele, f.numero_termostati, f.tipo_motore, f.filtro_olio_attivo, f.anodi_interni_attivo, f.anodi_esterni_attivo, f.olio_piede_attivo, f.ingrassaggio_attivo, f.antivegetativa_attiva, f.girante_attivo, f.lavaggio_inizio_attivo, f.lavaggio_fine_attivo, f.fermo_lavaggio_attivo, f.primo_motore_attivo, f.secondo_motore, f.potenza_motore_2, f.litri_olio_motore_2, f.litri_olio_piede_2, f.numero_candele_2, f.numero_termostati_2, f.tipo_motore_2, f.girante_2_attivo, f.filtro_olio_2_attivo, f.anodi_interni_2_attivo, f.anodi_esterni_2_attivo, f.olio_piede_2_attivo, f.ingrassaggio_2_attivo, f.scafo_sporco_attivo, f.copertura_attiva, f.alaggio_varo_attivo, f.destinazione_alaggio_varo, f.numero_movimenti, f.larghezza_personalizzata, f.override_costi, open]);
 
   // Sosta temporanea = sempre su piazzale (fuori) → attiva default alaggio/varo
   useEffect(() => {
@@ -229,6 +230,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
       girante_attivo: !!f.girante_attivo,
       lavaggio_inizio_attivo: !!f.lavaggio_inizio_attivo,
       lavaggio_fine_attivo: !!f.lavaggio_fine_attivo,
+      fermo_lavaggio_attivo: !!f.fermo_lavaggio_attivo,
       secondo_motore: !!f.secondo_motore,
       primo_motore_attivo: f.primo_motore_attivo !== false,
       potenza_motore_2: Number(f.potenza_motore_2) || 0,
@@ -549,6 +551,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
                   <BreakdownRow label="Kit anodi interni" value={ricambiDettaglio.anodi_interni} />
                   <BreakdownRow label="Kit anodi esterni" value={ricambiDettaglio.anodi_esterni} />
                   <BreakdownRow label="Ingrassaggio" value={ricambiDettaglio.ingrassaggio} />
+                  {ricambiDettaglio.fermo_lavaggio != null && <BreakdownRow label="Fermo e lavaggio motore" value={ricambiDettaglio.fermo_lavaggio} />}
                 </div>
                 <div className="flex justify-between mt-2 pt-2 border-t border-border/60 text-xs">
                   <span className="font-semibold">Subtotale 1° motore</span>
@@ -574,6 +577,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
                   <BreakdownRow label="Anodi interni" value={ricambi2Dettaglio.anodi_interni} />
                   <BreakdownRow label="Anodi esterni" value={ricambi2Dettaglio.anodi_esterni} />
                   <BreakdownRow label="Ingrassaggio" value={ricambi2Dettaglio.ingrassaggio} />
+                  {ricambi2Dettaglio.fermo_lavaggio != null && <BreakdownRow label="Fermo e lavaggio motore" value={ricambi2Dettaglio.fermo_lavaggio} />}
                 </div>
                 <div className="flex justify-between mt-2 pt-2 border-t border-border/60 text-xs">
                   <span className="font-semibold">Subtotale 2° motore</span>

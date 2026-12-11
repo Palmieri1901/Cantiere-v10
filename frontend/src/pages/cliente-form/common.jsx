@@ -24,7 +24,7 @@ export const EMPTY_CLIENTE = {
   antivegetativa_attiva: true, girante_attivo: true,
   scafo_sporco_attivo: false,
   copertura_attiva: false,
-  lavaggio_inizio_attivo: true, lavaggio_fine_attivo: true,
+  lavaggio_inizio_attivo: true, lavaggio_fine_attivo: true, fermo_lavaggio_attivo: false,
   override_costi: false,
   alaggio_varo_attivo: false,
   numero_movimenti: 1,

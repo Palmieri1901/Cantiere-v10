@@ -61,6 +61,7 @@ async def preventivo_pdf_inline(payload: PreventivoInline):
         bool(payload.ingrassaggio_attivo if payload.ingrassaggio_attivo is not None else True),
         bool(payload.ingrassaggio_2_attivo if payload.ingrassaggio_2_attivo is not None else True),
         (float(payload.larghezza_personalizzata) if payload.larghezza_personalizzata else None),
+        fermo_lavaggio_attivo=bool(payload.fermo_lavaggio_attivo),
     )
     auto_costi.pop("ricambi_dettaglio", None)
     auto_costi.pop("ricambi_2_dettaglio", None)

@@ -162,6 +162,11 @@ def calcola_ricambi(numero_candele: int, numero_termostati: int, t: Tariffe,
     }
 
 
+def tariffa_fermo_lavaggio(t: Tariffe, tipo_motore: str) -> float:
+    v = t.costo_fermo_lavaggio_entrobordo if tipo_motore == "entrobordo" else t.costo_fermo_lavaggio_fuoribordo
+    return round(float(v or 0), 2)
+
+
 def calcola_costi(lunghezza: float, tipo_sosta: str, t: Tariffe,
                   potenza_motore: float = 0.0, numero_candele: int = 4,
                   numero_termostati: int = 1,
@@ -197,7 +202,8 @@ def calcola_costi(lunghezza: float, tipo_sosta: str, t: Tariffe,
                   olio_piede_2_attivo: bool = True,
                   ingrassaggio_attivo: bool = True,
                   ingrassaggio_2_attivo: bool = True,
-                  larghezza_personalizzata: float = None) -> dict:
+                  larghezza_personalizzata: float = None,
+                  fermo_lavaggio_attivo: bool = False) -> dict:
     """Calcola costi automatici in base a lunghezza, tipo sosta e (uno o due) motori."""
     if primo_motore_attivo:
         manodopera = calcola_motore_labor(potenza_motore, t, tipo_motore)
@@ -221,6 +227,15 @@ def calcola_costi(lunghezza: float, tipo_sosta: str, t: Tariffe,
                                     filtro_olio_2_attivo, anodi_interni_2_attivo, anodi_esterni_2_attivo,
                                     olio_piede_2_attivo, ingrassaggio_2_attivo)
         ricambi_2_tot = round(sum(ricambi_2.values()), 2)
+
+    # Fermo e lavaggio motore: tariffa fuoribordo o entrobordo per ogni motore attivo
+    if fermo_lavaggio_attivo:
+        if primo_motore_attivo:
+            ricambi["fermo_lavaggio"] = tariffa_fermo_lavaggio(t, tipo_motore)
+            ricambi_tot = round(sum(ricambi.values()), 2)
+        if secondo_motore:
+            ricambi_2["fermo_lavaggio"] = tariffa_fermo_lavaggio(t, tipo_motore_2)
+            ricambi_2_tot = round(sum(ricambi_2.values()), 2)
 
     motore_tot = round(manodopera + ricambi_tot + manodopera_2 + ricambi_2_tot, 2)
 

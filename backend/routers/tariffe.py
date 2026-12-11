@@ -103,6 +103,7 @@ async def ricalcola_costi_anno(anno: int):
                 bool(c.get("ingrassaggio_attivo", True)),
                 bool(c.get("ingrassaggio_2_attivo", True)),
                 c.get("larghezza_personalizzata") or None,
+                fermo_lavaggio_attivo=bool(c.get("fermo_lavaggio_attivo", False)),
             )
             auto_costi.pop("ricambi_dettaglio", None)
             auto_costi.pop("ricambi_2_dettaglio", None)
@@ -238,6 +239,10 @@ async def listino_prezzi_pdf():
         ]),
         ("MANODOPERA MOTORE ENTROBORDO", [
             ("Manodopera entrobordo (qualsiasi HP)", "motore_labor_entrobordo", "forfait unico"),
+        ]),
+        ("FERMO E LAVAGGIO MOTORE", [
+            ("Fermo e lavaggio motore fuoribordo", "costo_fermo_lavaggio_fuoribordo", "per motore"),
+            ("Fermo e lavaggio motore entrobordo", "costo_fermo_lavaggio_entrobordo", "per motore"),
         ]),
         ("RICAMBI & MATERIALI", [
             ("Girante", "costo_girante", "cad."),

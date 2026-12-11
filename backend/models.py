@@ -21,6 +21,8 @@ class Tariffe(BaseModel):
     motore_labor_oltre_150hp: float = 550.0
     # Manodopera unica valida per motori entrobordo (qualsiasi HP)
     motore_labor_entrobordo: float = 250.0
+    costo_fermo_lavaggio_fuoribordo: float = 0.0
+    costo_fermo_lavaggio_entrobordo: float = 0.0
     costo_girante: float = 45.0
     costo_olio_motore: float = 12.0
     costo_filtro_olio: float = 18.0
@@ -59,6 +61,8 @@ class TariffeUpdate(BaseModel):
     motore_labor_40_150hp: Optional[float] = None
     motore_labor_oltre_150hp: Optional[float] = None
     motore_labor_entrobordo: Optional[float] = None
+    costo_fermo_lavaggio_fuoribordo: Optional[float] = None
+    costo_fermo_lavaggio_entrobordo: Optional[float] = None
     costo_girante: Optional[float] = None
     costo_olio_motore: Optional[float] = None
     costo_filtro_olio: Optional[float] = None
@@ -119,6 +123,7 @@ class Cliente(BaseModel):
     anodi_esterni_attivo: bool = True
     olio_piede_attivo: bool = True
     ingrassaggio_attivo: bool = True
+    fermo_lavaggio_attivo: bool = False
     primo_motore_attivo: bool = True
     secondo_motore: bool = False
     potenza_motore_2: float = 0.0
@@ -208,6 +213,7 @@ class ClienteCreate(BaseModel):
     anodi_esterni_attivo: Optional[bool] = None
     olio_piede_attivo: Optional[bool] = None
     ingrassaggio_attivo: Optional[bool] = None
+    fermo_lavaggio_attivo: Optional[bool] = None
     secondo_motore: Optional[bool] = False
     primo_motore_attivo: Optional[bool] = None
     potenza_motore_2: Optional[float] = 0.0
