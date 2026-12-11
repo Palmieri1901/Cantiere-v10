@@ -8,6 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { Settings2, RefreshCw, Save, Waves, Anchor, Wrench, Cog, ListPlus } from "lucide-react";
 import { useYear } from "@/lib/year";
+import { confirmDialog } from "@/components/ConfirmDialog";
 import { VociSettore } from "./tariffe/VociSettore";
 import { SettoriExtra } from "./tariffe/SettoriExtra";
 
@@ -121,6 +122,11 @@ export default function Tariffe() {
   useEffect(() => { load(); }, []);
 
   const save = async () => {
+    const scelta = await confirmDialog(
+      `Vuoi ricalcolare anche i costi di tutti i clienti del ${year} con le nuove tariffe?\n\nI clienti con i costi impostati a mano non vengono toccati.`,
+      { title: "Salva tariffe", okLabel: `Salva e ricalcola ${year}`, cancelLabel: "Salva senza ricalcolare", danger: false, terzo: true },
+    );
+    if (scelta === null) return;
     setSaving(true);
     try {
       const payload = {};
@@ -130,7 +136,11 @@ export default function Tariffe() {
       payload.settori_extra = settori;
       payload.servizi_extra = (t.servizi_extra || []).filter((s) => (s.nome || "").trim()).map((s) => ({ nome: s.nome.trim(), unita: s.unita || "forfait", prezzo: Number(s.prezzo) || 0, settore: validi.has((s.settore || "").trim()) ? s.settore.trim() : "" }));
       await api.put("/tariffe", payload);
-      // Ricalcolo automatico di tutti i clienti dell'anno in corso
+      if (!scelta) {
+        toast.success("Tariffe salvate · clienti non ricalcolati");
+        load();
+        return;
+      }
       try {
         const r = await api.post(`/tariffe/ricalcola?anno=${year}`);
         const { aggiornati, totali } = r.data || {};
