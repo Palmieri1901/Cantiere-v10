@@ -16,6 +16,7 @@ from fiscale import valida_cf, valida_piva, separa_indirizzo, componi_indirizzo,
 from pdf_builders import righe_lavoro
 
 router = APIRouter(prefix="/fatturazione")
+logger = logging.getLogger("fatturazione")
 BASE = "https://api-v2.fattureincloud.it"
 COST_KEYS = [("Sosta", "costo_sosta"), ("Movimentazione", "costo_movimentazione"), ("Taccaggio", "costo_taccaggio"), ("Copertura", "costo_copertura"),
              ("Alaggio", "costo_alaggio"), ("Varo", "costo_varo"), ("Antivegetativa", "costo_antivegetativa"), ("Magg. scafo sporco", "costo_scafo_sporco"),
@@ -212,7 +213,17 @@ async def _entita(tok: str, cid: int, soggetto: dict, nome: str) -> dict:
                (x.get("name") or "").strip().lower() == payload["name"].lower()
     hit = next((x for x in found if _match(x)), None)
     if hit:
-        return {**{k: v for k, v in hit.items() if k in payload or k == "id"}, "name": hit.get("name") or payload["name"]}
+        # Cliente già presente: completa/aggiorna l'anagrafica su Fatture in Cloud con i dati del gestionale
+        diversi = {k: v for k, v in payload.items() if v not in (None, "") and k != "type" and str(hit.get(k) or "").strip() != str(v).strip()}
+        if diversi.get("ei_code") == "0000000" and hit.get("ei_code"):
+            diversi.pop("ei_code")
+        if diversi:
+            try:
+                await _fic("PUT", f"/c/{cid}/entities/clients/{hit['id']}", tok, json={"data": diversi})
+                logger.info(f"Anagrafica FIC {hit['id']} aggiornata: {', '.join(sorted(diversi))}")
+            except HTTPException as e:
+                logger.warning(f"Aggiornamento anagrafica FIC {hit['id']} non riuscito: {str(e.detail)[:200]}")
+        return {**{k: v for k, v in hit.items() if k in payload or k == "id"}, **diversi, "id": hit["id"], "name": diversi.get("name") or hit.get("name") or payload["name"]}
     try:
         new_id = (await _fic("POST", f"/c/{cid}/entities/clients", tok, json={"data": payload})).get("data", {}).get("id")
     except HTTPException as e:
@@ -390,7 +401,7 @@ async def invia(p: InviaIn):
         oggetto = f"Preventivo n. {prev.get('numero', '')} · {prev.get('oggetto', '')}"
     else:
         raise HTTPException(400, "Tipo non valido")
-    righe = [r for r in righe if r.get("_nota") or r["net_price"] > 0]
+    righe = [r for r in righe if r.get("_nota") or abs(r["net_price"]) >= 0.01]
     if not any(not r.get("_nota") for r in righe):
         raise HTTPException(400, "Nessuna voce con importo da fatturare")
     manc = _mancanti(_split_nome(sogg))
