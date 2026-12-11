@@ -165,6 +165,8 @@ def _build_storico_pdf(docs: list, cantiere_doc: dict) -> bytes:
                     mov = int(d.get("numero_movimenti") or 1)
                     if dest == "altra" and dest_nome:
                         lbl_out = f"{lbl} ({dest_nome})"
+                    elif dest == "marciana_marina":
+                        lbl_out = f"{lbl} (Marciana Marina)"
                     if mov > 1:
                         lbl_out = f"{lbl_out} × {mov} mov."
                 rows.append([lbl_out, _euro(v)])
@@ -358,6 +360,9 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
     if dest == "altra" and dest_nome:
         add(f"Alaggio ({dest_nome}){suffix_mov}", "costo_alaggio")
         add(f"Varo ({dest_nome}){suffix_mov}", "costo_varo")
+    elif dest == "marciana_marina":
+        add(f"Alaggio (Marciana Marina){suffix_mov}", "costo_alaggio")
+        add(f"Varo (Marciana Marina){suffix_mov}", "costo_varo")
     else:
         add(f"Alaggio{suffix_mov}", "costo_alaggio")
         add(f"Varo{suffix_mov}", "costo_varo")

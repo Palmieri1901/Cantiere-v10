@@ -13,6 +13,10 @@ class Tariffe(BaseModel):
     alaggio_oltre_5m_per_metro: float = 25.0
     varo_fino_5m: float = 90.0
     varo_oltre_5m_per_metro: float = 25.0
+    alaggio_fino_5m_mm: float = 0.0
+    alaggio_oltre_5m_mm: float = 0.0
+    varo_fino_5m_mm: float = 0.0
+    varo_oltre_5m_mm: float = 0.0
     antivegetativa_per_metro: float = 60.0
     sosta_temporanea_giornaliera: float = 25.0
     motore_labor_2_15hp: float = 90.0
@@ -54,6 +58,10 @@ class TariffeUpdate(BaseModel):
     alaggio_oltre_5m_per_metro: Optional[float] = None
     varo_fino_5m: Optional[float] = None
     varo_oltre_5m_per_metro: Optional[float] = None
+    alaggio_fino_5m_mm: Optional[float] = None
+    alaggio_oltre_5m_mm: Optional[float] = None
+    varo_fino_5m_mm: Optional[float] = None
+    varo_oltre_5m_mm: Optional[float] = None
     antivegetativa_per_metro: Optional[float] = None
     sosta_temporanea_giornaliera: Optional[float] = None
     motore_labor_2_15hp: Optional[float] = None

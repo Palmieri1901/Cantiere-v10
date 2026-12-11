@@ -98,7 +98,7 @@ async def export_xlsx(anno: Optional[int] = None):
         tot_lavori = round(float(d.get("costo_lavori") or 0), 2)
         totale = round(sum(float(d.get(k) or 0) for k in COST_KEYS) + tot_extra + tot_lavori, 2)
         sosta_map = {"dentro": "Al coperto", "fuori": "Su piazzale", "fuori_sede": "Fuori sede", "temporanea": "Temporanea"}
-        dest_map = {"marina_di_campo": "Marina di Campo", "altra": "Altra"}
+        dest_map = {"marina_di_campo": "Marina di Campo", "marciana_marina": "Marciana Marina", "altra": "Altra"}
         out = {}
         for label, key in COLS:
             if key == "__totale__":

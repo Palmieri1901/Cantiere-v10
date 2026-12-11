@@ -24,13 +24,23 @@ const GROUPS = [
     ],
   },
   {
-    title: "Alaggio & Varo",
+    title: "Alaggio & Varo · Marina di Campo",
     icon: Waves,
     fields: [
       { key: "alaggio_fino_5m", label: "Alaggio · fino a 5 m", desc: "Forfait per barche ≤ 5 m" },
       { key: "alaggio_oltre_5m_per_metro", label: "Alaggio · oltre 5 m", desc: "Forfait per barche > 5 m" },
       { key: "varo_fino_5m", label: "Varo · fino a 5 m", desc: "Forfait per barche ≤ 5 m" },
       { key: "varo_oltre_5m_per_metro", label: "Varo · oltre 5 m", desc: "Forfait per barche > 5 m" },
+    ],
+  },
+  {
+    title: "Alaggio & Varo · Marciana Marina",
+    icon: Waves,
+    fields: [
+      { key: "alaggio_fino_5m_mm", label: "Alaggio · fino a 5 m", desc: "Forfait per barche ≤ 5 m" },
+      { key: "alaggio_oltre_5m_mm", label: "Alaggio · oltre 5 m", desc: "Forfait per barche > 5 m" },
+      { key: "varo_fino_5m_mm", label: "Varo · fino a 5 m", desc: "Forfait per barche ≤ 5 m" },
+      { key: "varo_oltre_5m_mm", label: "Varo · oltre 5 m", desc: "Forfait per barche > 5 m" },
     ],
   },
   {

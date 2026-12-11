@@ -215,11 +215,17 @@ async def listino_prezzi_pdf():
             ("Movimentazione (fuori sede)", "costo_movimentazione_per_metro", "€ / metro"),
             ("Taccaggio (fuori sede)", "costo_taccaggio_per_metro", "€ / metro"),
         ]),
-        ("ALAGGIO & VARO", [
+        ("ALAGGIO & VARO · MARINA DI CAMPO", [
             ("Alaggio · fino a 5 m", "alaggio_fino_5m", "forfait"),
             ("Alaggio · oltre 5 m", "alaggio_oltre_5m_per_metro", "forfait"),
             ("Varo · fino a 5 m", "varo_fino_5m", "forfait"),
             ("Varo · oltre 5 m", "varo_oltre_5m_per_metro", "forfait"),
+        ]),
+        ("ALAGGIO & VARO · MARCIANA MARINA", [
+            ("Alaggio · fino a 5 m", "alaggio_fino_5m_mm", "forfait"),
+            ("Alaggio · oltre 5 m", "alaggio_oltre_5m_mm", "forfait"),
+            ("Varo · fino a 5 m", "varo_fino_5m_mm", "forfait"),
+            ("Varo · oltre 5 m", "varo_oltre_5m_mm", "forfait"),
         ]),
         ("COPERTURA & TRATTAMENTI SCAFO", [
             ("Copertura", "copertura_per_metro", "€ / mq"),

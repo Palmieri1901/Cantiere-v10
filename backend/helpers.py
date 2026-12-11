@@ -91,15 +91,19 @@ async def get_tariffe_doc() -> Tariffe:
     return Tariffe(**doc)
 
 
-def calcola_alaggio(lunghezza: float, t: Tariffe) -> float:
-    """Alaggio: forfait ≤5m e forfait >5m (due tariffe fisse, non moltiplicate per metro)."""
+def calcola_alaggio(lunghezza: float, t: Tariffe, dest: str = "marina_di_campo") -> float:
+    """Alaggio: forfait ≤5m e forfait >5m, con tariffe proprie per Marina di Campo e Marciana Marina."""
+    if dest == "marciana_marina":
+        return round(t.alaggio_fino_5m_mm if lunghezza <= 5 else t.alaggio_oltre_5m_mm, 2)
     if lunghezza <= 5:
         return round(t.alaggio_fino_5m, 2)
     return round(t.alaggio_oltre_5m_per_metro, 2)
 
 
-def calcola_varo(lunghezza: float, t: Tariffe) -> float:
-    """Varo: forfait ≤5m e forfait >5m."""
+def calcola_varo(lunghezza: float, t: Tariffe, dest: str = "marina_di_campo") -> float:
+    """Varo: forfait ≤5m e forfait >5m, con tariffe proprie per Marina di Campo e Marciana Marina."""
+    if dest == "marciana_marina":
+        return round(t.varo_fino_5m_mm if lunghezza <= 5 else t.varo_oltre_5m_mm, 2)
     if lunghezza <= 5:
         return round(t.varo_fino_5m, 2)
     return round(t.varo_oltre_5m_per_metro, 2)
@@ -271,9 +275,9 @@ def calcola_costi(lunghezza: float, tipo_sosta: str, t: Tariffe,
 
     mov = max(1, int(numero_movimenti or 1))
     if alaggio_varo_attivo:
-        if destinazione_alaggio_varo == "marina_di_campo":
-            alaggio_val = round(calcola_alaggio(lunghezza, t) * mov, 2)
-            varo_val = round(calcola_varo(lunghezza, t) * mov, 2)
+        if destinazione_alaggio_varo in ("marina_di_campo", "marciana_marina"):
+            alaggio_val = round(calcola_alaggio(lunghezza, t, destinazione_alaggio_varo) * mov, 2)
+            varo_val = round(calcola_varo(lunghezza, t, destinazione_alaggio_varo) * mov, 2)
         else:
             alaggio_val = 0.0
             varo_val = 0.0

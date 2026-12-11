@@ -484,7 +484,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
                     <div>
                       <Label className="text-sm font-medium">Destinazione alaggio / varo</Label>
                       <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Marina di Campo = tariffa fissa a movimento. Altra destinazione = costo manuale.
+                        Marina di Campo e Marciana Marina = tariffa del listino a movimento. Altra destinazione = cifre inserite a mano.
                       </p>
                     </div>
                     <Select
@@ -496,6 +496,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="marina_di_campo">Marina di Campo</SelectItem>
+                        <SelectItem value="marciana_marina">Marciana Marina</SelectItem>
                         <SelectItem value="altra">Altra destinazione</SelectItem>
                       </SelectContent>
                     </Select>
@@ -532,8 +533,8 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
                   )}
                 </div>
               )}
-              {f.alaggio_varo_attivo && <CostField label={f.destinazione_alaggio_varo === "altra" ? `Alaggio${f.destinazione_altra_nome ? ` (${f.destinazione_altra_nome})` : ""}` : "Alaggio"} value={f.costo_alaggio} onChange={(v) => update("costo_alaggio", v)} disabled={f.destinazione_alaggio_varo === "altra" ? false : !f.override_costi} testId="costo-alaggio" />}
-              {f.alaggio_varo_attivo && <CostField label={f.destinazione_alaggio_varo === "altra" ? `Varo${f.destinazione_altra_nome ? ` (${f.destinazione_altra_nome})` : ""}` : "Varo"} value={f.costo_varo} onChange={(v) => update("costo_varo", v)} disabled={f.destinazione_alaggio_varo === "altra" ? false : !f.override_costi} testId="costo-varo" />}
+              {f.alaggio_varo_attivo && <CostField label={f.destinazione_alaggio_varo === "altra" ? `Alaggio${f.destinazione_altra_nome ? ` (${f.destinazione_altra_nome})` : ""}` : f.destinazione_alaggio_varo === "marciana_marina" ? "Alaggio (Marciana Marina)" : "Alaggio"} value={f.costo_alaggio} onChange={(v) => update("costo_alaggio", v)} disabled={f.destinazione_alaggio_varo === "altra" ? false : !f.override_costi} testId="costo-alaggio" />}
+              {f.alaggio_varo_attivo && <CostField label={f.destinazione_alaggio_varo === "altra" ? `Varo${f.destinazione_altra_nome ? ` (${f.destinazione_altra_nome})` : ""}` : f.destinazione_alaggio_varo === "marciana_marina" ? "Varo (Marciana Marina)" : "Varo"} value={f.costo_varo} onChange={(v) => update("costo_varo", v)} disabled={f.destinazione_alaggio_varo === "altra" ? false : !f.override_costi} testId="costo-varo" />}
             </div>
 
             {/* Dettaglio motore breakdown */}

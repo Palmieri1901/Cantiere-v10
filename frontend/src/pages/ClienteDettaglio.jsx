@@ -50,13 +50,13 @@ export default function ClienteDettaglio({ open, onOpenChange, cliente }) {
   const lav_storico = (Array.isArray(c.lavori_storico) ? c.lavori_storico : []).filter((l) => Number(l?.costo) > 0);
 
   const dest = c.destinazione_alaggio_varo || "marina_di_campo";
-  const destNome = (c.destinazione_altra_nome || "").trim();
+  const destNome = dest === "marciana_marina" ? "Marciana Marina" : (c.destinazione_altra_nome || "").trim();
   const mov = Number(c.numero_movimenti || 1);
   const suffixMov = mov > 1 ? ` × ${mov} mov.` : "";
-  const labelAlaggio = dest === "altra" && destNome
+  const labelAlaggio = dest !== "marina_di_campo" && destNome
     ? `Alaggio (${destNome})${suffixMov}`
     : `Alaggio${suffixMov}`;
-  const labelVaro = dest === "altra" && destNome
+  const labelVaro = dest !== "marina_di_campo" && destNome
     ? `Varo (${destNome})${suffixMov}`
     : `Varo${suffixMov}`;
 
