@@ -85,7 +85,7 @@ const GROUPS = [
     ],
   },
   {
-    title: "Fermo e lavaggio motore",
+    title: "Fermo e lavaggio motore (invernaggio)",
     icon: Wrench,
     fields: [
       { key: "costo_fermo_lavaggio_fuoribordo", label: "Fuoribordo", desc: "Per ogni motore fuoribordo (2 motori = × 2)" },

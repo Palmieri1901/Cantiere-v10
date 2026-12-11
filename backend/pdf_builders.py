@@ -447,7 +447,7 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
         if flags.get("ingrassaggio"):
             add_ric("Ingrassaggio", "1", t_current.costo_ingrassaggio)
         if flags.get("fermo_lavaggio"):
-            add_ric("Fermo e lavaggio motore", "1", flags["fermo_lavaggio"])
+            add_ric("Fermo e lavaggio motore (invernaggio)", "1", flags["fermo_lavaggio"])
         # Allinea il dettaglio al totale ricambi salvato (tariffe cambiate o costo impostato a mano)
         diff = round(float(ric_tot) - ric_rows, 2)
         if abs(diff) >= 0.01:

@@ -552,7 +552,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
                   <BreakdownRow label="Kit anodi interni" value={ricambiDettaglio.anodi_interni} />
                   <BreakdownRow label="Kit anodi esterni" value={ricambiDettaglio.anodi_esterni} />
                   <BreakdownRow label="Ingrassaggio" value={ricambiDettaglio.ingrassaggio} />
-                  {ricambiDettaglio.fermo_lavaggio != null && <BreakdownRow label="Fermo e lavaggio motore" value={ricambiDettaglio.fermo_lavaggio} />}
+                  {ricambiDettaglio.fermo_lavaggio != null && <BreakdownRow label="Fermo e lavaggio motore (invernaggio)" value={ricambiDettaglio.fermo_lavaggio} />}
                 </div>
                 <div className="flex justify-between mt-2 pt-2 border-t border-border/60 text-xs">
                   <span className="font-semibold">Subtotale 1° motore</span>
@@ -578,7 +578,7 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
                   <BreakdownRow label="Anodi interni" value={ricambi2Dettaglio.anodi_interni} />
                   <BreakdownRow label="Anodi esterni" value={ricambi2Dettaglio.anodi_esterni} />
                   <BreakdownRow label="Ingrassaggio" value={ricambi2Dettaglio.ingrassaggio} />
-                  {ricambi2Dettaglio.fermo_lavaggio != null && <BreakdownRow label="Fermo e lavaggio motore" value={ricambi2Dettaglio.fermo_lavaggio} />}
+                  {ricambi2Dettaglio.fermo_lavaggio != null && <BreakdownRow label="Fermo e lavaggio motore (invernaggio)" value={ricambi2Dettaglio.fermo_lavaggio} />}
                 </div>
                 <div className="flex justify-between mt-2 pt-2 border-t border-border/60 text-xs">
                   <span className="font-semibold">Subtotale 2° motore</span>

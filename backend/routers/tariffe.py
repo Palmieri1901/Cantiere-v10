@@ -246,9 +246,9 @@ async def listino_prezzi_pdf():
         ("MANODOPERA MOTORE ENTROBORDO", [
             ("Manodopera entrobordo (qualsiasi HP)", "motore_labor_entrobordo", "forfait unico"),
         ]),
-        ("FERMO E LAVAGGIO MOTORE", [
-            ("Fermo e lavaggio motore fuoribordo", "costo_fermo_lavaggio_fuoribordo", "per motore"),
-            ("Fermo e lavaggio motore entrobordo", "costo_fermo_lavaggio_entrobordo", "per motore"),
+        ("FERMO E LAVAGGIO MOTORE (INVERNAGGIO)", [
+            ("Fermo e lavaggio motore (invernaggio) fuoribordo", "costo_fermo_lavaggio_fuoribordo", "per motore"),
+            ("Fermo e lavaggio motore (invernaggio) entrobordo", "costo_fermo_lavaggio_entrobordo", "per motore"),
         ]),
         ("RICAMBI & MATERIALI", [
             ("Girante", "costo_girante", "cad."),

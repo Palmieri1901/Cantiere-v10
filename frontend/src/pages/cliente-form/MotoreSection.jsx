@@ -136,7 +136,7 @@ export default function MotoreSection({ f, update }) {
           />
         )}
         <ToggleRow
-          label="Fermo e lavaggio motore"
+          label="Fermo e lavaggio motore (invernaggio)"
           description="Tariffa fuoribordo o entrobordo dal listino, per ogni motore (2 motori = × 2)"
           checked={!!f.fermo_lavaggio_attivo}
           onChange={(v) => update("fermo_lavaggio_attivo", v)}
