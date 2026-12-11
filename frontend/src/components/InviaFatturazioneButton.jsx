@@ -7,7 +7,7 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import CompletaDatiFiscaliDialog from "@/components/CompletaDatiFiscaliDialog";
 
 // Tasto "Invia a fatturazione" + stato proforma emessa su Fatture in Cloud (la fattura definitiva si crea poi da Fatture in Cloud)
-export function InviaFatturazioneButton({ tipo, id, anno, nome, size = "sm", variant = "outline", className = "", testId }) {
+export function InviaFatturazioneButton({ tipo, id, anno, nome, size = "sm", variant = "outline", className = "", testId, compatto = false }) {
   const [busy, setBusy] = useState(false);
   const [esito, setEsito] = useState(null);
   const [verifica, setVerifica] = useState(null);
@@ -36,6 +36,19 @@ export function InviaFatturazioneButton({ tipo, id, anno, nome, size = "sm", var
     } catch (err) { toast.error(err.response?.data?.detail || "Invio non riuscito"); } finally { setBusy(false); }
   };
   const data = esito?.ts ? new Date(esito.ts).toLocaleDateString("it-IT") : "";
+  const dialogo = verifica && <CompletaDatiFiscaliDialog open onOpenChange={(o) => { if (!o) setVerifica(null); }} tipo={tipo} id={id} anno={anno || null} verifica={verifica} onCompletato={() => { setVerifica(null); conferma(); }} />;
+  if (compatto) {
+    const titolo = esito ? `Proforma emessa${data ? ` il ${data}` : ""} · clic per reinviare a Fatture in Cloud` : "Invia proforma a Fatture in Cloud";
+    return (
+      <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <Button size="icon" variant="ghost" onClick={invia} disabled={busy} title={titolo} aria-label={titolo} className={`relative ${esito ? "text-emerald-700" : ""} ${className}`} data-testid={testId || `btn-fattura-${tipo}-${id}`}>
+          <Receipt className="w-4 h-4" />
+          {esito && <CheckCircle2 className="w-3 h-3 absolute -top-0.5 -right-0.5 bg-background rounded-full" data-testid={`stato-fattura-${tipo}-${id}`} />}
+        </Button>
+        {dialogo}
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1.5 flex-wrap" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} data-testid={`fattura-wrap-${tipo}-${id}`}>
       {esito && (
@@ -45,7 +58,7 @@ export function InviaFatturazioneButton({ tipo, id, anno, nome, size = "sm", var
         </span>
       )}
       <Button size={size} variant={variant} onClick={invia} disabled={busy} className={className} data-testid={testId || `btn-fattura-${tipo}-${id}`}><Receipt className="w-3.5 h-3.5 mr-1" /> {busy ? "Invio…" : esito ? "Reinvia a fatturazione" : "Invia a fatturazione"}</Button>
-      {verifica && <CompletaDatiFiscaliDialog open onOpenChange={(o) => { if (!o) setVerifica(null); }} tipo={tipo} id={id} anno={anno || null} verifica={verifica} onCompletato={() => { setVerifica(null); conferma(); }} />}
+      {dialogo}
     </span>
   );
 }
