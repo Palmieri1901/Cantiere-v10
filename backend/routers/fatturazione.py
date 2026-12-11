@@ -139,7 +139,7 @@ def _righe_lavori(lavori: list) -> List[dict]:
 def _etichetta_cliente(lbl: str, k: str, anno) -> str:
     if k == "costo_sosta" and str(anno).isdigit():
         return f"Sosta annualità {int(anno) - 1}/{anno}"
-    return f"{lbl} · rimessaggio {anno}"
+    return lbl
 
 
 async def _righe_cliente(c: dict) -> List[dict]:
