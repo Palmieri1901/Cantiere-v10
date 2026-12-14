@@ -1,4 +1,5 @@
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 
 const Campo = ({ label, children, className = "" }) => (
@@ -8,7 +9,18 @@ const Campo = ({ label, children, className = "" }) => (
   </label>
 );
 
-// Allegato 3 – campi del modulo «Prosecuzione attività» art. 68
+const Scelta = ({ value, set, opzioni, testId }) => (
+  <div className="flex flex-col sm:flex-row gap-2" data-testid={testId}>
+    {opzioni.map(([val, label]) => (
+      <button type="button" key={val} onClick={() => set(value === val ? "" : val)} data-testid={`${testId}-${val.replace(/\s+/g, "-").toLowerCase()}`}
+        className={`flex-1 text-left rounded-md border px-3 py-2 text-sm transition-colors ${value === val ? "border-primary bg-primary/5 font-medium" : "hover:bg-muted/50"}`}>
+        {value === val ? "◉" : "○"} {label}
+      </button>
+    ))}
+  </div>
+);
+
+// Segnalazione Certificata di Inizio Attività (ex art. 68 C.N.) – stessi campi del PDF compilabile della Capitaneria
 export default function Art68Form({ f, set }) {
   const t = (k, label, extra = {}) => (
     <Campo label={label} className={extra.className}>
@@ -16,49 +28,73 @@ export default function Art68Form({ f, set }) {
         maxLength={extra.max} className={extra.upper ? "uppercase" : ""} data-testid={`art68-${k.replace(/_/g, "-")}`} />
     </Campo>
   );
-  const sezione = (titolo) => <div className="sm:col-span-6 pt-2 text-xs font-semibold uppercase tracking-wider text-primary">{titolo}</div>;
+  const sezione = (titolo) => <div className="sm:col-span-6 pt-3 text-xs font-semibold uppercase tracking-wider text-primary">{titolo}</div>;
+  const persona = (pre, titolo) => (
+    <>
+      {t(`${pre}_nome`, `${titolo} · cognome e nome`, { className: "sm:col-span-3", upper: true })}
+      {t(`${pre}_nato_a`, "Nato/a a", { className: "sm:col-span-1", upper: true })}
+      {t(`${pre}_prov`, "Prov.", { max: 2, upper: true })}
+      {t(`${pre}_nato_il`, "Il", { type: "date" })}
+    </>
+  );
   return (
     <div className="grid grid-cols-1 sm:grid-cols-6 gap-x-4 gap-y-3 min-w-0">
-      {sezione("Il sottoscritto")}
-      {t("sottoscritto", "Nome e cognome", { className: "sm:col-span-3", upper: true })}
-      {t("nato_a", "Nato/a a", { className: "sm:col-span-2", upper: true })}
+      {t("autorita", "All'Autorità marittima di", { className: "sm:col-span-3", upper: true })}
+      {sezione("Il/La sottoscritto/a")}
+      {t("sottoscritto", "Cognome e nome", { className: "sm:col-span-3", upper: true })}
+      {t("codice_fiscale", "Codice fiscale", { className: "sm:col-span-3", upper: true, max: 16 })}
+      {t("nato_a", "Nato/a a", { className: "sm:col-span-3", upper: true })}
       {t("nato_prov", "Prov.", { max: 2, upper: true })}
       {t("nato_il", "Il", { type: "date", className: "sm:col-span-2" })}
-      {t("residente_a", "Residente a", { className: "sm:col-span-3", upper: true })}
+      {t("residente_a", "Residente a", { className: "sm:col-span-2", upper: true })}
       {t("residente_prov", "Prov.", { max: 2, upper: true })}
-      {t("via", "In via", { className: "sm:col-span-3", upper: true })}
-      {t("civico", "N°")}
-      {t("telefono", "Recapito telefonico", { className: "sm:col-span-2" })}
-      {sezione("Società / Ditta")}
-      {t("qualita", "In qualità di", { className: "sm:col-span-2" })}
-      {t("societa", "Società/Ditta", { className: "sm:col-span-4", upper: true })}
-      {t("piva_cf", "P.I./C.F.", { className: "sm:col-span-2", upper: true })}
-      {t("sede_legale", "Sede legale a", { className: "sm:col-span-3", upper: true })}
+      {t("via", "Via/piazza", { className: "sm:col-span-2", upper: true })}
+      {t("civico", "N.")}
+      <Campo label="In qualità di" className="sm:col-span-6">
+        <Scelta value={(f.qualita || "").toLowerCase()} set={(v) => set("qualita", v)} opzioni={[["titolare", "Titolare"], ["legale rappresentante", "Legale rappresentante"]]} testId="art68-qualita" />
+      </Campo>
+      {sezione("Società / ditta")}
+      {t("societa", "Società/ditta", { className: "sm:col-span-4", upper: true })}
+      {t("piva_cf", "P.IVA/CF", { className: "sm:col-span-2", upper: true })}
+      {t("sede_legale", "Sede legale in", { className: "sm:col-span-3", upper: true })}
       {t("sede_prov", "Prov.", { max: 2, upper: true })}
-      {t("sede_via", "In via", { className: "sm:col-span-4", upper: true })}
-      {t("sede_civico", "N°")}
-      {t("iscrizione_data", "Iscritto nei registri art. 68 in data", { type: "date", className: "sm:col-span-3" })}
+      {t("sede_via", "Via/piazza", { className: "sm:col-span-2", upper: true })}
+      {t("sede_civico", "N.")}
+      {t("telefono", "Telefono", { className: "sm:col-span-2" })}
+      {t("email", "Email", { className: "sm:col-span-3", type: "email" })}
+      {t("pec", "PEC", { className: "sm:col-span-3", type: "email" })}
       {sezione("Comunica")}
-      {t("attivita", "La prosecuzione dell'attività di", { className: "sm:col-span-6", upper: true })}
-      {t("aree", "Da svolgere nell'ambito delle aree", { className: "sm:col-span-6", upper: true })}
-      {t("protocollo_n", "Vostro protocollo n°", { className: "sm:col-span-2" })}
-      {t("protocollo_data", "In data", { type: "date", className: "sm:col-span-2" })}
-      {t("autorizzata_il", "Già autorizzata il giorno", { type: "date", className: "sm:col-span-2" })}
-      {t("per_anno", "Per l'anno", { max: 4, className: "sm:col-span-2" })}
-      {sezione("Dichiara")}
-      <div className="sm:col-span-6 space-y-2" data-testid="art68-variazioni">
-        {[[false, "Non sono intervenute variazioni rispetto alla prima iscrizione"], [true, "Sono intervenute variazioni, come da comunicazione in data…"]].map(([val, label]) => (
-          <button type="button" key={String(val)} onClick={() => set("variazioni", val)} data-testid={`art68-variazioni-${val ? "si" : "no"}`}
-            className={`w-full text-left rounded-md border px-3 py-2 text-sm transition-colors ${f.variazioni === val ? "border-primary bg-primary/5 font-medium" : "hover:bg-muted/50"}`}>
-            {f.variazioni === val ? "☒" : "☐"} {label}
-          </button>
-        ))}
+      <div className="sm:col-span-6">
+        <Scelta value={f.tipo_comunicazione || ""} set={(v) => set("tipo_comunicazione", v)} opzioni={[["inizio", "L'inizio dell'attività continuativa/occasionale"], ["rinnovo", "Il rinnovo dell'attività continuativa/occasionale"]]} testId="art68-tipo" />
       </div>
-      {f.variazioni && t("variazioni_data", "Comunicazione variazioni in data", { type: "date", className: "sm:col-span-2" })}
+      <Campo label="Relativa a (tipo di attività da svolgere)" className="sm:col-span-6">
+        <Textarea rows={2} value={f.attivita || ""} onChange={(e) => set("attivita", e.target.value.toUpperCase())} className="uppercase" data-testid="art68-attivita" />
+      </Campo>
+      {t("ora_inizio", "A partire dalle ore", { type: "time" })}
+      {t("data_inizio", "Del giorno", { type: "date", className: "sm:col-span-2" })}
+      {t("porto", "Nell'ambito del porto di", { className: "sm:col-span-3", upper: true })}
+      {sezione("Dichiara")}
+      <Campo label="Procedimenti antimafia pendenti (solo se presenti: nominativi e situazione)" className="sm:col-span-6">
+        <Textarea rows={2} value={f.procedimenti_antimafia || ""} onChange={(e) => set("procedimenti_antimafia", e.target.value)} data-testid="art68-procedimenti-antimafia" />
+      </Campo>
+      <Campo label="Procedimenti penali pendenti (solo se presenti: nominativi e casellari)" className="sm:col-span-6">
+        <Textarea rows={2} value={f.procedimenti_penali || ""} onChange={(e) => set("procedimenti_penali", e.target.value)} data-testid="art68-procedimenti-penali" />
+      </Campo>
+      <div className="sm:col-span-6">
+        <Scelta value={f.sicurezza || ""} set={(v) => set("sicurezza", v)} testId="art68-sicurezza"
+          opzioni={[["A", "sub A – ho adempiuto agli obblighi di sicurezza (D.Lgs. 81/2008) e nominato RSPP, medico e RLS"], ["B", "sub B – non sono soggetto alla suddetta normativa"]]} />
+      </div>
+      {f.sicurezza === "A" && (
+        <>
+          {persona("rspp", "RSPP")}
+          {persona("medico", "Medico competente")}
+          {persona("rls", "RLS")}
+        </>
+      )}
       {sezione("Firma")}
       {t("luogo", "Luogo", { className: "sm:col-span-2" })}
       {t("data", "Data", { type: "date", className: "sm:col-span-2" })}
-      {t("valida_anno", "Valida per tutto l'anno", { max: 4, className: "sm:col-span-2" })}
+      {t("valida_anno", "Anno di riferimento (archivio)", { max: 4, className: "sm:col-span-2" })}
       <label className="sm:col-span-6 flex items-center gap-2 text-sm">
         <Checkbox checked={f.con_timbro !== false} onCheckedChange={(v) => set("con_timbro", !!v)} data-testid="art68-con-timbro" />
         Metti nel PDF il timbro e la firma salvati nello Scanner

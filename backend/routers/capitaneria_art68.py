@@ -51,6 +51,31 @@ class Art68In(BaseModel):
     data: str = ""
     valida_anno: str = ""
     con_timbro: bool = True
+    # Modello v2: Segnalazione Certificata di Inizio Attività (ex art. 68 C.N.) — PDF compilabile ufficiale
+    modello: str = "v1"
+    autorita: str = ""
+    codice_fiscale: str = ""
+    email: str = ""
+    pec: str = ""
+    tipo_comunicazione: str = "rinnovo"
+    ora_inizio: str = ""
+    data_inizio: str = ""
+    porto: str = ""
+    procedimenti_antimafia: str = ""
+    procedimenti_penali: str = ""
+    sicurezza: str = ""
+    rspp_nome: str = ""
+    rspp_nato_a: str = ""
+    rspp_prov: str = ""
+    rspp_nato_il: str = ""
+    medico_nome: str = ""
+    medico_nato_a: str = ""
+    medico_prov: str = ""
+    medico_nato_il: str = ""
+    rls_nome: str = ""
+    rls_nato_a: str = ""
+    rls_prov: str = ""
+    rls_nato_il: str = ""
 
 
 class Art68(Art68In):
@@ -61,7 +86,7 @@ class Art68(Art68In):
 
 
 def _anno(p: Art68In) -> int:
-    for v in (p.valida_anno, p.data[:4]):
+    for v in (p.valida_anno, p.data_inizio[:4], p.data[:4]):
         if str(v).strip().isdigit():
             return int(str(v).strip())
     return datetime.now().year
@@ -291,12 +316,121 @@ def _risposta(buf: io.BytesIO, nome: str) -> StreamingResponse:
     return StreamingResponse(buf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{nome}"', "Cache-Control": "no-store"})
 
 
+MODELLO_V2 = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "art68_modello.pdf")
+
+
+def _gma(v: str) -> tuple:
+    try:
+        d = datetime.strptime((v or "")[:10], "%Y-%m-%d")
+        return d.strftime("%d"), d.strftime("%m"), d.strftime("%Y")
+    except ValueError:
+        return "", "", ""
+
+
+def _campi_v2(c: dict) -> dict:
+    """Valori dei campi del modulo ufficiale compilabile (nomi dei campi come nel PDF della Capitaneria)."""
+    s = lambda k: str(c.get(k) or "").strip()  # noqa: E731
+    v = {
+        "luogo autorità marittima": s("autorita"), "cognome e nome": s("sottoscritto"), "comune di nascita": s("nato_a"),
+        "provincia di nascita": s("nato_prov"), "comune di residenza": s("residente_a"), "provincia di residenza": s("residente_prov"),
+        "indrizzo di residenza": s("via"), "numero civico di residenza": s("civico"), "codice fiscale": s("codice_fiscale"),
+        "denominazione società / ditta": s("societa"), "partita iva o codice fiscale società / ditta": s("piva_cf"),
+        "comune sede legale società / ditta": s("sede_legale"), "provincia sede legale società / ditta": s("sede_prov"),
+        "indirizzo sede legale società / ditta": s("sede_via"), "numero civico sede legale società / ditta": s("sede_civico"),
+        "numero telefono società / ditta": s("telefono"), "indrizzio email società / ditta": s("email"), "indirizzo PEC società / ditta": s("pec"),
+        "specificare attività da svolgere": s("attivita"), "orario inizio attività": s("ora_inizio"), "porto in cui si svolge attività": s("porto"),
+        "indicare il nominativo dei soggetti con procedimenti pendenti e la relativa situazione giuridica o cause ostative": s("procedimenti_antimafia"),
+        "indicare il nominativo dei soggetti con procedimenti penali pendenti e le risultanze dei rispettivi casellari dei carichi pendenti e casellario giudiziale": s("procedimenti_penali"),
+        "cognome e nome responsabile servizio prevenzione e protezione": s("rspp_nome"), "comune di nascita responsabile servizio prevenzione e protezione": s("rspp_nato_a"),
+        "provincia di nascita responsabile servizio prevenzione e protezione": s("rspp_prov"),
+        "cognome e nome medico competente": s("medico_nome"), "comune di nascita medico competente": s("medico_nato_a"),
+        "provincia di nascita medico competente": s("medico_prov"),
+        "cognome e nome rappresentante dei lavoratori per la sicurezza": s("rls_nome"), "comune di nascita  rappresentante dei lavoratori per la sicurezza": s("rls_nato_a"),
+        "provincia di nascita  rappresentante dei lavoratori per la sicurezza": s("rls_prov"),
+    }
+    luogo_data = ", ".join(x for x in (s("luogo"), "/".join(_gma(s("data"))) if s("data") else "") if x)
+    v["Luogo e data"] = luogo_data
+    for pre, k in (("di nascita", "nato_il"), ("inizio attività", "data_inizio")):
+        g, m, a = _gma(s(k))
+        v.update({f"giorno {pre}": g, f"mese {pre}": m, f"anno {pre}": a})
+    for suf, k, sp in (("responsabile servizio prevenzione e protezione", "rspp_nato_il", " "), ("medico competente", "medico_nato_il", ""),
+                       ("rappresentante dei lavoratori per la sicurezza", "rls_nato_il", " ")):
+        g, m, a = _gma(s(k))
+        doppio = " " if suf.startswith("rappresentante") else ""
+        v.update({f"giorno di nascita {doppio}{suf}": g, f"mese di nascita {doppio}{suf}": m, f"anno {sp}di nascita {doppio}{suf}": a})
+    q = s("qualita").lower()
+    if q in ("titolare", "legale rappresentante"):
+        v["In qualità di"] = f"/{q}"
+    if s("tipo_comunicazione") in ("inizio", "rinnovo"):
+        v["comunicazione"] = f"/{s('tipo_comunicazione')}"
+    if s("sicurezza") == "A":
+        v["sub A - aver adempiuto agli obblighi di sicurezza"] = "/Sì"
+    elif s("sicurezza") == "B":
+        v["sub B - di non essere soggetto agli obblighi di sicurezza"] = "/Sì"
+    return v
+
+
+def _pdf_v2(c: dict, timbro: Optional[bytes], appiattito: bool) -> bytes:
+    """Compila il PDF ufficiale: resta modificabile (campi digitali) oppure appiattito per l'archivio annuale."""
+    from pypdf import PdfReader, PdfWriter
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    w = PdfWriter(clone_from=MODELLO_V2)
+    campi = {k: val for k, val in _campi_v2(c).items() if val}
+    for p in w.pages:
+        w.update_page_form_field_values(p, campi, auto_regenerate=False, flatten=appiattito)
+    from pypdf.generic import NameObject
+    for p in w.pages:
+        for a in p.get("/Annots") or []:
+            a = a.get_object()
+            par = a.get("/Parent")
+            nome = a.get("/T") or (par.get_object().get("/T") if par else None)
+            if nome in campi and str(campi[nome]).startswith("/") and "/AP" in a:
+                stati = list(a["/AP"].get("/N", {}).keys())
+                a[NameObject("/AS")] = NameObject(campi[nome] if campi[nome] in stati else "/Off")
+    if appiattito:
+        w.remove_annotations(subtypes="/Widget")
+        w._root_object.pop("/AcroForm", None)
+    else:
+        w.set_need_appearances_writer(True)
+    if timbro and c.get("con_timbro", True):
+        ultima = w.pages[-1]
+        pw, ph = float(ultima.mediabox.width), float(ultima.mediabox.height)
+        ir = ImageReader(io.BytesIO(timbro))
+        iw, ih = ir.getSize()
+        lw = 190.0
+        lh = min(lw * ih / iw if iw else 90.0, 95.0)
+        lw = lh * iw / ih if iw and ih else lw
+        buf = io.BytesIO()
+        cv = canvas.Canvas(buf, pagesize=(pw, ph))
+        cv.drawImage(ir, 408 - lw / 2, 262 - lh / 2 + 8, width=lw, height=lh, mask="auto")
+        cv.save()
+        buf.seek(0)
+        ultima.merge_page(PdfReader(buf).pages[0])
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
+def _unisci(docs: list, timbro: Optional[bytes]) -> io.BytesIO:
+    from pypdf import PdfReader, PdfWriter
+    w = PdfWriter()
+    for c in docs:
+        raw = _pdf_v2(c, timbro, True) if c.get("modello") == "v2" else _pdf([c], timbro, "art. 68").getvalue()
+        w.append(PdfReader(io.BytesIO(raw)))
+    out = io.BytesIO()
+    w.write(out)
+    out.seek(0)
+    return out
+
+
 @router.get("/anno/{anno}/pdf")
 async def pdf_anno(anno: int):
     docs = await db.capitaneria_art68.find({"anno": anno}, {"_id": 0}).sort("data", 1).to_list(500)
     if not docs:
         raise HTTPException(404, f"Nessuna comunicazione nel {anno}")
-    return _risposta(_pdf(docs, await _timbro(), f"Prosecuzione attività art. 68 – {anno}"), f"Prosecuzione_art68_{anno}.pdf")
+    return _risposta(_unisci(docs, await _timbro()), f"Prosecuzione_art68_{anno}.pdf")
 
 
 @router.get("/{cid}/pdf")
@@ -304,4 +438,6 @@ async def pdf_singola(cid: str):
     c = await db.capitaneria_art68.find_one({"id": cid}, {"_id": 0})
     if not c:
         raise HTTPException(404, "Comunicazione non trovata")
+    if c.get("modello") == "v2":
+        return _risposta(io.BytesIO(_pdf_v2(c, await _timbro(), False)), f"SCIA_art68_{c.get('anno')}.pdf")
     return _risposta(_pdf([c], await _timbro(), "Prosecuzione attività art. 68"), f"Prosecuzione_art68_{c.get('anno')}.pdf")

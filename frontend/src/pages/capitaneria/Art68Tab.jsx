@@ -10,12 +10,16 @@ import { WhatsAppPdfButton } from "@/components/WhatsAppPdfButton";
 import { openBlob } from "@/pages/ddt/common";
 import { Copy, FileText, Pencil, Plus, Trash2, Loader2, Archive } from "lucide-react";
 import Art68Form from "./Art68Form";
+import Art68FormV1 from "./Art68FormV1";
 import { Art68Promemoria } from "./Art68Promemoria";
 
 const OGGI = () => new Date().toISOString().slice(0, 10);
 const dataIt = (d) => (d ? d.split("-").reverse().join("/") : "—");
 const SENZA = ["id", "anno", "created_at", "updated_at"];
 const ripulisci = (c) => Object.fromEntries(Object.entries(c).filter(([k]) => !SENZA.includes(k)));
+// Le nuove comunicazioni usano sempre il modulo SCIA ex art. 68 (v2); i dati delle precedenti restano precompilati
+const v2 = (c) => ({ ...c, modello: "v2", autorita: c.autorita || "PORTOFERRAIO", tipo_comunicazione: c.tipo_comunicazione || "rinnovo",
+  qualita: (c.qualita || "titolare").toLowerCase(), con_timbro: c.con_timbro !== false });
 
 // Prosecuzione attività art. 68: i dati inseriti restano e vengono riproposti, archivio diviso per anno
 export default function Art68Tab() {
@@ -32,10 +36,10 @@ export default function Art68Tab() {
     const anno = String(oggi.getFullYear() + (oggi.getMonth() === 11 ? 1 : 0));
     const [u, c] = await Promise.all([api.get("/capitaneria/art68/ultima"), api.get("/cantiere")]).catch(() => [{ data: {} }, { data: {} }]);
     const base = u.data?.id ? ripulisci(u.data) : {
-      qualita: "Titolare", societa: c.data?.nome || "", piva_cf: c.data?.piva || "", telefono: c.data?.telefono || "",
-      sede_legale: c.data?.citta || "", sede_prov: c.data?.provincia || "", sede_via: c.data?.indirizzo || "", luogo: c.data?.citta || "", con_timbro: true, variazioni: false,
+      qualita: "titolare", societa: c.data?.nome || "", piva_cf: c.data?.piva || "", telefono: c.data?.telefono || "", email: c.data?.email || "",
+      sede_legale: c.data?.citta || "", sede_prov: c.data?.provincia || "", sede_via: c.data?.indirizzo || "", luogo: c.data?.citta || "", con_timbro: true,
     };
-    setEditing({ ...base, data: OGGI(), valida_anno: anno, per_anno: u.data?.valida_anno || base.per_anno || "" });
+    setEditing(v2({ ...base, data: OGGI(), valida_anno: anno, data_inizio: `${anno}-01-01` }));
   };
   const salva = async () => {
     setSaving(true);
@@ -60,7 +64,7 @@ export default function Art68Tab() {
     <div className="space-y-5" data-testid="art68-tab">
       <Art68Promemoria link={false} onPrepara={nuova} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground max-w-2xl">Allegato 3 – comunicazione annuale di prosecuzione attività (art. 68, 2° comma, Codice della Navigazione). La nuova riprende i dati dell'ultima: cambi solo quello che serve.</p>
+        <p className="text-sm text-muted-foreground max-w-2xl">Segnalazione Certificata di Inizio Attività (ex art. 68 Codice della Navigazione) sul modulo ufficiale compilabile della Capitaneria. La nuova riprende i dati dell'ultima: cambi solo quello che serve.</p>
         <Button onClick={nuova} data-testid="art68-nuova"><Plus className="w-4 h-4 mr-2" /> Nuova comunicazione</Button>
       </div>
       {!lista ? <Loader2 className="w-5 h-5 animate-spin" /> : lista.length === 0 ? (
@@ -78,11 +82,11 @@ export default function Art68Tab() {
             <div key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3 border-t first:border-t-0" data-testid={`art68-riga-${c.id}`}>
               <div className="min-w-0 flex-1">
                 <div className="font-medium truncate">{c.societa || c.sottoscritto || "Comunicazione"}</div>
-                <div className="text-xs text-muted-foreground">Del {dataIt(c.data)} · attività {c.attivita || "—"} · {c.variazioni ? "con variazioni" : "nessuna variazione"}</div>
+                <div className="text-xs text-muted-foreground">{c.modello === "v2" ? "SCIA" : "Modello precedente"} · del {dataIt(c.data)} · {c.modello === "v2" ? (c.tipo_comunicazione || "—") : (c.variazioni ? "con variazioni" : "nessuna variazione")} · {c.attivita || "—"}</div>
               </div>
               <div className="flex gap-1">
                 <Button size="icon" variant="ghost" aria-label="PDF" onClick={() => apri(`/capitaneria/art68/${c.id}/pdf`, `Prosecuzione_art68_${c.anno}.pdf`)} data-testid={`art68-pdf-${c.id}`}><FileText className="w-4 h-4" /></Button>
-                <Button size="icon" variant="ghost" aria-label="Duplica" onClick={() => setEditing({ ...ripulisci(c), data: OGGI() })} data-testid={`art68-duplica-${c.id}`}><Copy className="w-4 h-4" /></Button>
+                <Button size="icon" variant="ghost" aria-label="Duplica" onClick={() => setEditing(v2({ ...ripulisci(c), data: OGGI() }))} data-testid={`art68-duplica-${c.id}`}><Copy className="w-4 h-4" /></Button>
                 <Button size="icon" variant="ghost" aria-label="Modifica" onClick={() => setEditing(c)} data-testid={`art68-modifica-${c.id}`}><Pencil className="w-4 h-4" /></Button>
                 <Button size="icon" variant="ghost" aria-label="Elimina" className="text-destructive" onClick={() => elimina(c)} data-testid={`art68-elimina-${c.id}`}><Trash2 className="w-4 h-4" /></Button>
               </div>
@@ -94,10 +98,10 @@ export default function Art68Tab() {
         <DialogContent className="w-[calc(100vw-1.5rem)] max-w-4xl grid-cols-[minmax(0,1fr)] max-h-[92vh] overflow-y-auto" data-testid="art68-dialog"
           onInteractOutside={(e) => { if (pdf.open) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (pdf.open) e.preventDefault(); }}>
           <DialogHeader>
-            <DialogTitle>{editing?.id ? "Modifica" : "Nuova"} · Prosecuzione attività art. 68</DialogTitle>
-            <DialogDescription>Alla Capitaneria di Porto – Sezione Tecnica – 57037 Portoferraio</DialogDescription>
+            <DialogTitle>{editing?.id ? "Modifica" : "Nuova"} · {editing?.modello === "v2" ? "SCIA ex art. 68 C.N." : "Prosecuzione attività art. 68 (modello precedente)"}</DialogTitle>
+            <DialogDescription>{editing?.modello === "v2" ? "Tutti i campi del modulo ufficiale: il PDF esce compilato e resta modificabile." : "Alla Capitaneria di Porto – Sezione Tecnica – 57037 Portoferraio"}</DialogDescription>
           </DialogHeader>
-          {editing && <Art68Form f={editing} set={set} />}
+          {editing && (editing.modello === "v2" ? <Art68Form f={editing} set={set} /> : <Art68FormV1 f={editing} set={set} />)}
           <DialogFooter className="gap-2 flex-wrap sm:justify-between">
             <Button variant="outline" onClick={anteprima} disabled={saving} data-testid="art68-anteprima"><FileText className="w-4 h-4 mr-2" /> Salva e vedi PDF</Button>
             <Button onClick={async () => { if (await salva()) { toast.success("Salvata in archivio"); setEditing(null); } }} disabled={saving} data-testid="art68-salva">
