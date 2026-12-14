@@ -320,11 +320,14 @@ MODELLO_V2 = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", 
 
 
 def _gma(v: str) -> tuple:
-    try:
-        d = datetime.strptime((v or "")[:10], "%Y-%m-%d")
-        return d.strftime("%d"), d.strftime("%m"), d.strftime("%Y")
-    except ValueError:
-        return "", "", ""
+    v = (v or "").strip()
+    for fmt, s in (("%Y-%m-%d", v[:10]), ("%d/%m/%Y", v)):
+        try:
+            d = datetime.strptime(s, fmt)
+            return d.strftime("%d"), d.strftime("%m"), d.strftime("%Y")
+        except ValueError:
+            continue
+    return "", "", ""
 
 
 def _campi_v2(c: dict) -> dict:
