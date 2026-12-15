@@ -498,7 +498,7 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
         stile += [("FONTNAME", (0,i), (-1,i), "Helvetica-Bold"), ("LINEABOVE", (0,i), (-1,i), 0.6, NAVY)]
     if not sezioni:
         dati.append(["Nessun costo configurato", "", "—"])
-    dati.append(["TOTALE", "", _euro(totale)])
+    dati.append(["TOTALE (IVA inclusa)", "", _euro(totale)])
     stile += [("BACKGROUND", (0,-1), (-1,-1), NAVY), ("TEXTCOLOR", (0,-1), (-1,-1), colors.white),
               ("FONTNAME", (0,-1), (-1,-1), "Helvetica-Bold"), ("FONTSIZE", (0,-1), (-1,-1), 11)]
     costi_tbl = Table(dati, colWidths=[121*mm, 20*mm, 45*mm], repeatRows=1)

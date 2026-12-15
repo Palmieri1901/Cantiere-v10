@@ -33,7 +33,7 @@ export default function ConteggioUnico({ clienteId, aggiornato }) {
         ))}
       </div>
       <div className="mt-3 flex justify-between items-baseline p-4 rounded-md bg-primary text-primary-foreground" data-testid="dettaglio-totale">
-        <span className="font-display text-lg">TOTALE ANNUALE</span>
+        <span className="font-display text-lg">TOTALE ANNUALE <span className="text-sm opacity-80">(IVA inclusa)</span></span>
         <span className="font-mono-num text-2xl font-semibold">{fmtEuro(d.totale)}</span>
       </div>
     </div>
