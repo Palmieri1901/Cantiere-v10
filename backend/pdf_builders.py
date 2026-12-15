@@ -15,7 +15,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
 from xml.sax.saxutils import escape
 
-from helpers import _euro, tariffa_fermo_lavaggio, COSTI_CLIENTE
+from helpers import _euro, tariffa_fermo_lavaggio
 from models import Tariffe
 
 
@@ -82,6 +82,60 @@ def dettaglio_motori(doc: dict, t: Tariffe) -> list:
         out.append({"titolo": "2° Motore", "potenza": float(doc.get("potenza_motore_2") or 0),
                     "righe": r2, "subtotale": round(sum(x["importo"] for x in r2), 2)})
     return out
+
+
+def _data_it(v: str) -> str:
+    v = (v or "")[:10]
+    return "/".join(reversed(v.split("-"))) if re.match(r"^\d{4}-\d{2}-\d{2}$", v) else v
+
+
+def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
+    """Lista unica dei costi: voci rimessaggio, manutenzione motore voce per voce, lavori eseguiti con le date."""
+    sezioni = []
+    rim = []
+    dest = doc.get("destinazione_alaggio_varo") or "marina_di_campo"
+    dest_nome = "Marciana Marina" if dest == "marciana_marina" else ((doc.get("destinazione_altra_nome") or "").strip() if dest == "altra" else "")
+    mov = int(doc.get("numero_movimenti") or 1)
+    suf = (f" ({dest_nome})" if dest_nome else "") + (f" × {mov} mov." if mov > 1 else "")
+    for voce, k in (("Sosta", "costo_sosta"), ("Movimentazione", "costo_movimentazione"), ("Taccaggio", "costo_taccaggio"),
+                    ("Copertura", "costo_copertura"), (f"Alaggio{suf}", "costo_alaggio"), (f"Varo{suf}", "costo_varo"),
+                    ("Antivegetativa", "costo_antivegetativa"), ("Magg. scafo sporco", "costo_scafo_sporco"),
+                    ("Lavaggio inizio stagione", "costo_lavaggio_inizio"), ("Lavaggio fine stagione", "costo_lavaggio_fine"),
+                    ("Smaltimento rifiuti", "costo_smaltimento")):
+        v = round(float(doc.get(k) or 0), 2)
+        if v:
+            rim.append({"voce": voce, "sotto": SOTTOTITOLI_VOCI.get(k, ""), "qta_txt": "", "importo": v})
+    for it in doc.get("lavorazioni_extra") or []:
+        v = round(float((it or {}).get("prezzo") or 0), 2)
+        if v:
+            rim.append({"voce": (it.get("descrizione") or "Voce extra").strip(), "qta_txt": "", "importo": v})
+    if rim:
+        sezioni.append({"titolo": "Rimessaggio", "righe": rim, "subtotale": round(sum(r["importo"] for r in rim), 2)})
+
+    mot = []
+    tot_mot = round(float(doc.get("costo_manutenzione_motore") or 0), 2)
+    motori = dettaglio_motori(doc, t)
+    for m in motori:
+        if len(motori) > 1 or m["potenza"]:
+            mot.append({"voce": f"{m['titolo']}{' — ' + str(int(m['potenza'])) + ' HP' if m['potenza'] else ''}", "gruppo": True, "importo": m["subtotale"]})
+        mot += [{"voce": r["voce"], "qta_txt": r["qta_txt"], "importo": r["importo"], "rientro": True} for r in m["righe"] if abs(r["importo"]) >= 0.01]
+    diff = round(tot_mot - sum(m["subtotale"] for m in motori), 2)
+    if abs(diff) >= 0.01:
+        mot.append({"voce": "Manutenzione motore" if not motori else "Adeguamento", "qta_txt": "", "importo": diff})
+    if tot_mot:
+        sezioni.append({"titolo": "Manutenzione motore", "righe": mot, "subtotale": tot_mot})
+
+    lav = []
+    storico = sorted([x for x in (doc.get("lavori_storico") or []) if float((x or {}).get("costo") or 0)], key=lambda x: x.get("data") or "")
+    for x in storico:
+        for titolo, qta, _pu, imp, hdr in righe_lavoro(x):
+            if hdr:
+                lav.append({"voce": f"{_data_it(x.get('data'))} · {titolo}", "gruppo": True, "importo": round(float(x.get("costo") or 0), 2)})
+            elif imp:
+                lav.append({"voce": titolo, "qta_txt": qta, "importo": round(imp, 2), "rientro": True})
+    if storico:
+        sezioni.append({"titolo": "Lavori eseguiti", "righe": lav, "subtotale": round(sum(float(x.get("costo") or 0) for x in storico), 2)})
+    return sezioni, round(sum(s["subtotale"] for s in sezioni), 2)
 
 
 def intestazione_cliente(c: dict, nome_default: str) -> str:
@@ -409,146 +463,41 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
     elems.append(info_tbl)
 
     elems.append(Paragraph("DETTAGLIO COSTI ANNUALI", h2))
-    voci = []
-    def add(label_txt, key):
-        v = float(doc.get(key) or 0)
-        if v > 0:
-            sotto = SOTTOTITOLI_VOCI.get(key)
-            voci.append([Paragraph(f"{label_txt}<br/><font size=7 color='#5B6478'>{sotto}</font>", body) if sotto else label_txt, _euro(v)])
-    add("Sosta", "costo_sosta")
-    add("Movimentazione", "costo_movimentazione")
-    add("Taccaggio", "costo_taccaggio")
-    add("Copertura", "costo_copertura")
-    dest = doc.get("destinazione_alaggio_varo") or "marina_di_campo"
-    dest_nome = (doc.get("destinazione_altra_nome") or "").strip()
-    mov = int(doc.get("numero_movimenti") or 1)
-    suffix_mov = f" × {mov} mov." if mov > 1 else ""
-    if dest == "altra" and dest_nome:
-        add(f"Alaggio ({dest_nome}){suffix_mov}", "costo_alaggio")
-        add(f"Varo ({dest_nome}){suffix_mov}", "costo_varo")
-    elif dest == "marciana_marina":
-        add(f"Alaggio (Marciana Marina){suffix_mov}", "costo_alaggio")
-        add(f"Varo (Marciana Marina){suffix_mov}", "costo_varo")
-    else:
-        add(f"Alaggio{suffix_mov}", "costo_alaggio")
-        add(f"Varo{suffix_mov}", "costo_varo")
-    add("Antivegetativa", "costo_antivegetativa")
-    add("Magg. scafo sporco", "costo_scafo_sporco")
-    add("Lavaggio inizio stagione", "costo_lavaggio_inizio")
-    add("Lavaggio fine stagione", "costo_lavaggio_fine")
-    add("Smaltimento rifiuti", "costo_smaltimento")
-    add("Manutenzione motore", "costo_manutenzione_motore")
-    lav_extra = doc.get("lavorazioni_extra") or []
-    tot_extra = round(sum(float((it or {}).get("prezzo") or 0) for it in lav_extra), 2)
-    if tot_extra > 0:
-        voci.append(["Lavorazioni extra", _euro(tot_extra)])
-    lav_storico = [l for l in (doc.get("lavori_storico") or []) if float((l or {}).get("costo") or 0) > 0]
-    tot_lavori = round(sum(float(l.get("costo") or 0) for l in lav_storico), 2)
-    for l in lav_storico:
-        for titolo, qta, pu, imp, hdr in righe_lavoro(l):
-            if hdr:
-                voci.append([f"Lavoro {l.get('data') or ''} · {titolo}", ""])
+    sezioni, totale = conteggio_cliente(doc, t_current)
+    dati = [["VOCE", "Q.TÀ", "IMPORTO"]]
+    stile = [
+        ("BACKGROUND", (0,0), (-1,0), NAVY), ("TEXTCOLOR", (0,0), (-1,0), colors.white),
+        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"), ("FONTSIZE", (0,0), (-1,0), 7),
+        ("ALIGN", (1,0), (2,-1), "RIGHT"), ("FONTNAME", (0,1), (-1,-1), "Helvetica"), ("FONTSIZE", (0,1), (-1,-1), 8.5),
+        ("TEXTCOLOR", (0,1), (-1,-1), NAVY), ("LINEBELOW", (0,1), (-1,-1), 0.3, colors.HexColor("#D9D9D9")),
+        ("TOPPADDING", (0,0), (-1,-1), 2), ("BOTTOMPADDING", (0,0), (-1,-1), 2),
+        ("LEFTPADDING", (0,0), (-1,-1), 6), ("RIGHTPADDING", (0,0), (-1,-1), 6),
+    ]
+    for s in sezioni:
+        i = len(dati)
+        dati.append([s["titolo"].upper(), "", ""])
+        stile += [("SPAN", (0,i), (-1,i)), ("BACKGROUND", (0,i), (-1,i), TEAK), ("TEXTCOLOR", (0,i), (-1,i), colors.white),
+                  ("FONTNAME", (0,i), (-1,i), "Helvetica-Bold"), ("FONTSIZE", (0,i), (-1,i), 8)]
+        for r in s["righe"]:
+            i = len(dati)
+            if r.get("gruppo"):
+                dati.append([Paragraph(f"<b>{escape(r['voce'])}</b>", body), "", _euro(r["importo"]) if r.get("importo") is not None else ""])
+                stile += [("BACKGROUND", (0,i), (-1,i), SAND), ("FONTNAME", (2,i), (2,i), "Helvetica-Bold")]
             else:
-                voci.append([f"    · {titolo}{(' ' + qta) if qta else ''}{(' × ' + _euro(pu)) if pu else ''}", _euro(imp)])
-    totale = sum(float(doc.get(k) or 0) for k in COSTI_CLIENTE) + tot_extra + tot_lavori
-
-    if not voci:
-        voci = [["Nessun costo configurato", "—"]]
-
-    costi_data = [["VOCE", "IMPORTO"]] + voci + [["TOTALE", _euro(totale)]]
-    costi_tbl = Table(costi_data, colWidths=[136*mm, 50*mm])
-    n = len(voci)
-    costi_tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0,0), (-1,0), NAVY),
-        ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-        ("FONTSIZE", (0,0), (-1,0), 7),
-        ("ALIGN", (1,0), (1,-1), "RIGHT"),
-        ("FONTNAME", (0,1), (-1,n), "Helvetica"),
-        ("FONTSIZE", (0,1), (-1,n), 9),
-        ("TEXTCOLOR", (0,1), (-1,n), NAVY),
-        ("ROWBACKGROUNDS", (0,1), (-1,n), [colors.white, SAND]),
-        ("LINEBELOW", (0,1), (-1,n), 0.3, colors.HexColor("#D9D9D9")),
-        ("BACKGROUND", (0,-1), (-1,-1), TEAK),
-        ("TEXTCOLOR", (0,-1), (-1,-1), colors.white),
-        ("FONTNAME", (0,-1), (-1,-1), "Helvetica-Bold"),
-        ("FONTSIZE", (0,-1), (-1,-1), 11),
-        ("TOPPADDING", (0,0), (-1,-1), 3),
-        ("BOTTOMPADDING", (0,0), (-1,-1), 3),
-        ("LEFTPADDING", (0,0), (-1,-1), 8),
-        ("RIGHTPADDING", (0,0), (-1,-1), 8),
-    ]))
+                sotto = f"<br/><font size=7 color='#5B6478'>{escape(r['sotto'])}</font>" if r.get("sotto") else ""
+                rientro = "&nbsp;&nbsp;&nbsp;" if r.get("rientro") else ""
+                dati.append([Paragraph(f"{rientro}{escape(r['voce'])}{sotto}", body), r.get("qta_txt") or "", _euro(r["importo"])])
+        i = len(dati)
+        dati.append([f"Totale {s['titolo'].lower()}", "", _euro(s["subtotale"])])
+        stile += [("FONTNAME", (0,i), (-1,i), "Helvetica-Bold"), ("LINEABOVE", (0,i), (-1,i), 0.6, NAVY)]
+    if not sezioni:
+        dati.append(["Nessun costo configurato", "", "—"])
+    dati.append(["TOTALE", "", _euro(totale)])
+    stile += [("BACKGROUND", (0,-1), (-1,-1), NAVY), ("TEXTCOLOR", (0,-1), (-1,-1), colors.white),
+              ("FONTNAME", (0,-1), (-1,-1), "Helvetica-Bold"), ("FONTSIZE", (0,-1), (-1,-1), 11)]
+    costi_tbl = Table(dati, colWidths=[121*mm, 20*mm, 45*mm], repeatRows=1)
+    costi_tbl.setStyle(TableStyle(stile))
     elems.append(costi_tbl)
-
-    def _build_motore_table(m):
-        rows = [[r["voce"], r["qta_txt"], _euro(r["importo"])] for r in m["righe"]]
-        header_row = [f"{m['titolo']} — {int(m['potenza']) if m['potenza'] else 0} HP", "", _euro(m["subtotale"])]
-        data = [header_row, ["VOCE", "Q.TÀ", "IMPORTO"]] + rows
-        tbl = Table(data, colWidths=[116*mm, 20*mm, 50*mm])
-        tbl.setStyle(TableStyle([
-            ("SPAN", (0,0), (1,0)),
-            ("BACKGROUND", (0,0), (-1,0), TEAK),
-            ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-            ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-            ("FONTSIZE", (0,0), (-1,0), 9),
-            ("ALIGN", (2,0), (2,0), "RIGHT"),
-            ("BACKGROUND", (0,1), (-1,1), NAVY),
-            ("TEXTCOLOR", (0,1), (-1,1), colors.white),
-            ("FONTNAME", (0,1), (-1,1), "Helvetica-Bold"),
-            ("FONTSIZE", (0,1), (-1,1), 7),
-            ("ALIGN", (1,1), (2,-1), "RIGHT"),
-            ("FONTNAME", (0,2), (-1,-1), "Helvetica"),
-            ("FONTSIZE", (0,2), (-1,-1), 8),
-            ("TEXTCOLOR", (0,2), (-1,-1), NAVY),
-            ("ROWBACKGROUNDS", (0,2), (-1,-1), [colors.white, SAND]),
-            ("LINEBELOW", (0,2), (-1,-1), 0.3, colors.HexColor("#D9D9D9")),
-            ("TOPPADDING", (0,0), (-1,-1), 1),
-            ("BOTTOMPADDING", (0,0), (-1,-1), 1),
-            ("LEFTPADDING", (0,0), (-1,-1), 6),
-            ("RIGHTPADDING", (0,0), (-1,-1), 6),
-        ]))
-        return tbl
-
-    motori = dettaglio_motori(doc, t_current)
-    if motori:
-        elems.append(Paragraph("DETTAGLIO MANUTENZIONE MOTORE", h2))
-        for i, m in enumerate(motori):
-            if i:
-                elems.append(Spacer(1, 1*mm))
-            elems.append(_build_motore_table(m))
-
-    if lav_extra and tot_extra > 0:
-        elems.append(Paragraph("LAVORAZIONI EXTRA", h2))
-        rows_extra = [["DESCRIZIONE", "IMPORTO"]]
-        for it in lav_extra:
-            desc = (it.get("descrizione") or "").strip() or "—"
-            prezzo = float(it.get("prezzo") or 0)
-            if prezzo > 0 or desc != "—":
-                rows_extra.append([desc[:80], _euro(prezzo)])
-        rows_extra.append(["TOTALE EXTRA", _euro(tot_extra)])
-        ex_tbl = Table(rows_extra, colWidths=[136*mm, 50*mm])
-        n_ex = len(rows_extra) - 2
-        ex_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0,0), (-1,0), NAVY),
-            ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-            ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-            ("FONTSIZE", (0,0), (-1,0), 7),
-            ("ALIGN", (1,0), (1,-1), "RIGHT"),
-            ("FONTNAME", (0,1), (-1,n_ex), "Helvetica"),
-            ("FONTSIZE", (0,1), (-1,n_ex), 9),
-            ("TEXTCOLOR", (0,1), (-1,n_ex), NAVY),
-            ("ROWBACKGROUNDS", (0,1), (-1,n_ex), [colors.white, SAND]),
-            ("LINEBELOW", (0,1), (-1,n_ex), 0.3, colors.HexColor("#D9D9D9")),
-            ("BACKGROUND", (0,-1), (-1,-1), TEAK),
-            ("TEXTCOLOR", (0,-1), (-1,-1), colors.white),
-            ("FONTNAME", (0,-1), (-1,-1), "Helvetica-Bold"),
-            ("FONTSIZE", (0,-1), (-1,-1), 10),
-            ("TOPPADDING", (0,0), (-1,-1), 3),
-            ("BOTTOMPADDING", (0,0), (-1,-1), 3),
-            ("LEFTPADDING", (0,0), (-1,-1), 8),
-            ("RIGHTPADDING", (0,0), (-1,-1), 8),
-        ]))
-        elems.append(ex_tbl)
 
     if doc.get("scadenza_antivegetativa") or doc.get("scadenza_manutenzione"):
         elems.append(Paragraph("PROSSIME SCADENZE", h2))

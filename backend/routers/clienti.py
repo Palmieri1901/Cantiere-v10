@@ -305,6 +305,17 @@ async def toggle_pagato(cliente_id: str, payload: PagatoUpdate):
     return {"ok": True, "cliente_id": cliente_id, **update}
 
 
+@router.get("/clienti/{cliente_id}/conteggio")
+async def conteggio(cliente_id: str):
+    """Lista unica dei costi della scheda (come nel PDF): rimessaggio, motore voce per voce, lavori con le date."""
+    from pdf_builders import conteggio_cliente
+    doc = await db.clienti.find_one({"id": cliente_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Cliente non trovato")
+    sezioni, totale = conteggio_cliente(doc, await get_tariffe_doc())
+    return {"sezioni": sezioni, "totale": totale}
+
+
 @router.get("/clienti/{cliente_id}/preventivo.pdf")
 async def preventivo_pdf(cliente_id: str):
     doc = await db.clienti.find_one({"id": cliente_id}, {"_id": 0})
