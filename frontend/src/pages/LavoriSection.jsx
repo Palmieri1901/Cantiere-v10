@@ -363,12 +363,13 @@ export default function LavoriSection({ clienteId, editLavoroId }) {
               {/* Articoli dal magazzino */}
               {(
                 <div className="border border-border/60 rounded-md p-3 bg-muted/10" data-testid="lavoro-articoli-magazzino">
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
                     <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <Package className="w-3 h-3" /> Articoli dal magazzino
                     </Label>
-                    <span className="text-[11px] text-muted-foreground">{editing ? "Salvando il magazzino viene riallineato (scarico/ricarico della differenza)" : "Salvando verranno scaricati dalla giacenza (anche in negativo)"}</span>
+                    <ListinoPicker onAdd={(v) => setArtLiberi((s) => [...s, { descrizione: v.descrizione, quantita: v.quantita, prezzo_unitario: v.prezzo_unitario, unita: v.unita, listino_id: v.listino_id, listino_q: v.listino_q, listino_q2: v.listino_q2 }])} testId="btn-listino-lavoro-top" />
                   </div>
+                  <p className="text-[11px] text-muted-foreground mb-2">{editing ? "Salvando il magazzino viene riallineato (scarico/ricarico della differenza)" : "Salvando verranno scaricati dalla giacenza (anche in negativo)"}. Le voci «Dal listino» vanno in «Altri articoli».</p>
 
                   {artSelezionati.length === 0 ? (
                     <div className="text-xs text-muted-foreground py-2">Nessun articolo aggiunto.</div>
@@ -412,7 +413,7 @@ export default function LavoriSection({ clienteId, editLavoroId }) {
                     </div>
                   )}
 
-                  <ArticoloPicker articoli={articoliDisponibili} onSelect={(a) => addArticolo(a.id)} placeholder="+ Cerca e aggiungi articolo dal magazzino…" testId="select-add-articolo" />
+                  <ArticoloPicker articoli={articoliDisponibili} onSelect={(a) => addArticolo(a.id)} placeholder="+ Tocca per vedere tutto il magazzino o cerca un articolo…" testId="select-add-articolo" filtri elencoCompleto />
                 </div>
               )}
 
