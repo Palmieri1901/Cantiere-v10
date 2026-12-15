@@ -37,7 +37,7 @@ const emptyLavoro = (cliente_id) => ({
   ore: 0,
 });
 
-export default function LavoriSection({ clienteId, editLavoroId }) {
+export default function LavoriSection({ clienteId, editLavoroId, titolo = "Storico lavori" }) {
   const [lavori, setLavori] = useState([]);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -222,7 +222,7 @@ export default function LavoriSection({ clienteId, editLavoroId }) {
   if (!clienteId) {
     return (
       <div className="text-sm text-muted-foreground p-4 bg-muted/40 rounded-md">
-        Salva il cliente per poter aggiungere lo storico lavori.
+        Salva il cliente per poter aggiungere i {titolo.toLowerCase()}.
       </div>
     );
   }
@@ -233,7 +233,7 @@ export default function LavoriSection({ clienteId, editLavoroId }) {
     <div data-testid="lavori-section">
       <div className="flex items-center justify-between mb-3">
         <div>
-          <div className="label-mini flex items-center gap-1.5"><Wrench className="w-3 h-3" /> Storico lavori</div>
+          <div className="label-mini flex items-center gap-1.5"><Wrench className="w-3 h-3" /> {titolo}</div>
           <div className="text-xs text-muted-foreground mt-1">
             {lavori.length} interventi · totale {fmtEuro(totale)}
           </div>

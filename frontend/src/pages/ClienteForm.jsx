@@ -599,9 +599,9 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
 
           <Separator />
 
-          {/* Storico lavori strutturato */}
+          {/* Lavori extra (storico lavori strutturato) */}
           <section>
-            <LavoriSection clienteId={cliente?.id} />
+            <LavoriSection clienteId={cliente?.id} titolo="Lavori extra" />
           </section>
 
           {cliente?.id && (
