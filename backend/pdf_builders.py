@@ -97,7 +97,9 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
     dest_nome = "Marciana Marina" if dest == "marciana_marina" else ((doc.get("destinazione_altra_nome") or "").strip() if dest == "altra" else "")
     mov = int(doc.get("numero_movimenti") or 1)
     suf = (f" ({dest_nome})" if dest_nome else "") + (f" × {mov} mov." if mov > 1 else "")
-    for voce, k in (("Sosta", "costo_sosta"), ("Movimentazione", "costo_movimentazione"), ("Taccaggio", "costo_taccaggio"),
+    anno = str(doc.get("anno") or "")
+    voce_sosta = f"Sosta anno {int(anno) - 1}/{anno}" if anno.isdigit() else "Sosta"
+    for voce, k in ((voce_sosta, "costo_sosta"), ("Movimentazione", "costo_movimentazione"), ("Taccaggio", "costo_taccaggio"),
                     ("Copertura", "costo_copertura"), (f"Alaggio{suf}", "costo_alaggio"), (f"Varo{suf}", "costo_varo"),
                     ("Antivegetativa", "costo_antivegetativa"), ("Magg. scafo sporco", "costo_scafo_sporco"),
                     ("Lavaggio inizio stagione", "costo_lavaggio_inizio"), ("Lavaggio fine stagione", "costo_lavaggio_fine"),
