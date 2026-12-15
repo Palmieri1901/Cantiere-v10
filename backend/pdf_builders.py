@@ -104,7 +104,7 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
                     ("Smaltimento rifiuti", "costo_smaltimento")):
         v = round(float(doc.get(k) or 0), 2)
         if v:
-            rim.append({"voce": voce, "sotto": SOTTOTITOLI_VOCI.get(k, ""), "qta_txt": "", "importo": v})
+            rim.append({"voce": voce, "sotto": SOTTOTITOLI_VOCI.get(k, ""), "qta_txt": "", "importo": v, "chiave": k})
     for it in doc.get("lavorazioni_extra") or []:
         v = round(float((it or {}).get("prezzo") or 0), 2)
         if v:
@@ -118,7 +118,7 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
     for m in motori:
         if len(motori) > 1 or m["potenza"]:
             mot.append({"voce": f"{m['titolo']}{' — ' + str(int(m['potenza'])) + ' HP' if m['potenza'] else ''}", "gruppo": True, "importo": m["subtotale"]})
-        mot += [{"voce": r["voce"], "qta_txt": r["qta_txt"], "importo": r["importo"], "rientro": True} for r in m["righe"] if abs(r["importo"]) >= 0.01]
+        mot += [{"voce": r["voce"], "qta_txt": r["qta_txt"], "qta": r["qta"], "unit": r["unit"], "importo": r["importo"], "rientro": True} for r in m["righe"] if abs(r["importo"]) >= 0.01]
     diff = round(tot_mot - sum(m["subtotale"] for m in motori), 2)
     if abs(diff) >= 0.01:
         mot.append({"voce": "Manutenzione motore" if not motori else "Adeguamento", "qta_txt": "", "importo": diff})
@@ -128,11 +128,15 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
     lav = []
     storico = sorted([x for x in (doc.get("lavori_storico") or []) if float((x or {}).get("costo") or 0)], key=lambda x: x.get("data") or "")
     for x in storico:
-        for titolo, qta, _pu, imp, hdr in righe_lavoro(x):
+        for titolo, qta, pu, imp, hdr in righe_lavoro(x):
             if hdr:
                 lav.append({"voce": f"{_data_it(x.get('data'))} · {titolo}", "gruppo": True, "importo": round(float(x.get("costo") or 0), 2)})
             elif imp:
-                lav.append({"voce": titolo, "qta_txt": qta, "importo": round(imp, 2), "rientro": True})
+                try:
+                    q = float(str(qta).split()[0].replace(",", ".")) if qta and pu else 1
+                except ValueError:
+                    q = 1
+                lav.append({"voce": titolo, "qta_txt": qta, "qta": q or 1, "unit": pu if pu and q else imp, "importo": round(imp, 2), "rientro": True})
     if storico:
         sezioni.append({"titolo": "Lavori eseguiti", "righe": lav, "subtotale": round(sum(float(x.get("costo") or 0) for x in storico), 2)})
     return sezioni, round(sum(s["subtotale"] for s in sezioni), 2)

@@ -144,20 +144,23 @@ def _etichetta_cliente(lbl: str, k: str, anno) -> str:
 
 
 async def _righe_cliente(c: dict) -> List[dict]:
+    """Stesso ordine della lista unica del conteggio: rimessaggio, motore voce per voce, lavori eseguiti per data."""
     from helpers import get_tariffe_doc
-    from pdf_builders import dettaglio_motori
-    r = [_riga(_etichetta_cliente(lbl, k, c.get("anno", "")), 1, float(c.get(k) or 0)) for lbl, k in COST_KEYS if float(c.get(k) or 0) > 0]
-    motori = dettaglio_motori(c, await get_tariffe_doc())
-    for m in motori:
-        pre = f"{m['titolo']} {int(m['potenza'])} HP" if m["potenza"] else m["titolo"]
-        r += [_riga(f"{pre} · {x['voce']}", x["qta"], x["unit"]) for x in m["righe"] if abs(x["importo"]) >= 0.01]
-    tot_mot = float(c.get("costo_manutenzione_motore") or 0)
-    diff = round(tot_mot - sum(m["subtotale"] for m in motori), 2)
-    if abs(diff) >= 0.01:
-        r.append(_riga("Manutenzione motore" if not motori else "Manutenzione motore · adeguamento", 1, diff))
-    r += [_riga(x.get("descrizione") or "Lavorazione extra", 1, float(x.get("prezzo") or 0)) for x in (c.get("lavorazioni_extra") or []) if float(x.get("prezzo") or 0) > 0]
-    lavori = await db.lavori.find({"cliente_id": c["id"], "data": {"$regex": f"^{c.get('anno')}"}}, {"_id": 0}).sort("data", 1).to_list(1000)
-    return r + _righe_lavori(lavori)
+    from pdf_builders import conteggio_cliente
+    sezioni, _tot = conteggio_cliente(c, await get_tariffe_doc())
+    nota = lambda t: {"name": t[:255], "description": "", "qty": 1, "net_price": 0, "_nota": True}  # noqa: E731
+    r = []
+    for s in sezioni:
+        r.append(nota(s["titolo"].upper()))
+        for x in s["righe"]:
+            if x.get("gruppo"):
+                r.append(nota(x["voce"]))
+                continue
+            nome = _etichetta_cliente(x["voce"], x.get("chiave", ""), c.get("anno", "")) if x.get("chiave") == "costo_sosta" else x["voce"]
+            if x.get("qta_txt") and s["titolo"] == "Lavori eseguiti":
+                nome = f"{nome} {x['qta_txt']}"
+            r.append(_riga(nome, x.get("qta") or 1, x.get("unit") if x.get("unit") is not None else x["importo"]))
+    return r
 
 
 async def _entita(tok: str, cid: int, soggetto: dict, nome: str) -> dict:
