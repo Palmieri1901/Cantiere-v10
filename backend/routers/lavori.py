@@ -109,6 +109,26 @@ async def sync_lavori_cliente(cliente_id: str):
         }})
 
 
+async def migra_lavorazioni_extra():
+    """Le vecchie «lavorazioni extra» della scheda cliente diventano un lavoro nello storico (stesso anno, stesso importo)."""
+    n = 0
+    async for c in db.clienti.find({"lavorazioni_extra": {"$elemMatch": {"tipo": {"$in": [None, ""]}}}}, {"_id": 0, "id": 1, "anno": 1, "lavorazioni_extra": 1}):
+        extra = c.get("lavorazioni_extra") or []
+        vecchie = [x for x in extra if not (x or {}).get("tipo") and float((x or {}).get("prezzo") or 0) != 0]
+        resto = [x for x in extra if (x or {}).get("tipo")]
+        if vecchie:
+            liberi = [{"descrizione": x.get("descrizione") or "Lavorazione extra", "quantita": 1, "prezzo_unitario": float(x["prezzo"]),
+                       "totale": float(x["prezzo"]), "unita": "pz"} for x in vecchie]
+            anno = int(c.get("anno") or datetime.now().year)
+            lav = Lavoro(cliente_id=c["id"], data=f"{anno}-01-01", tipo="Altro", descrizione="Lavorazioni extra (spostate dalla scheda)",
+                         costo=round(sum(x["totale"] for x in liberi), 2), anno=anno, articoli_liberi=liberi)
+            await db.lavori.insert_one(serialize(lav))
+        await db.clienti.update_one({"id": c["id"]}, {"$set": {"lavorazioni_extra": resto}})
+        await sync_lavori_cliente(c["id"])
+        n += 1
+    return n
+
+
 @router.get("/clienti/{cliente_id}/lavori", response_model=List[Lavoro])
 async def list_lavori(cliente_id: str):
     # Lo storico è della persona: unisco i lavori di tutte le schede annuali con stesso cognome+nome

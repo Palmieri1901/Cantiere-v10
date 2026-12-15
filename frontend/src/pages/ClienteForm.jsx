@@ -18,15 +18,13 @@ import { API } from "@/lib/api";
 import { useYear } from "@/lib/year";
 import { FileText, Zap } from "lucide-react";
 import { PdfPreviewOverlay } from "@/components/PdfPreviewOverlay";
-import { EMPTY_CLIENTE, MAX_EXTRA, Field, CostField, BreakdownRow } from "@/pages/cliente-form/common";
+import { EMPTY_CLIENTE, Field, CostField, BreakdownRow } from "@/pages/cliente-form/common";
 import MotoreSection from "@/pages/cliente-form/MotoreSection";
-import LavorazioniExtraSection from "@/pages/cliente-form/LavorazioniExtraSection";
 import RitiroConsegnaSection, { descrRitiroConsegna } from "@/pages/cliente-form/RitiroConsegnaSection";
 import { SoggettoFiscale, erroreSoggetto } from "@/components/SoggettoFiscale";
 import { AnagraficaSuggerimenti } from "@/components/AnagraficaSuggerimenti";
 import { AnagraficaPicker } from "@/components/AnagraficaPicker";
 import { confirmDialog } from "@/components/ConfirmDialog";
-import MagazzinoPickerDialog from "@/pages/cliente-form/MagazzinoPickerDialog";
 
 export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode = "cliente" }) {
   const isPreventivo = mode === "preventivo";
@@ -34,20 +32,10 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
   const [saving, setSaving] = useState(false);
   const [ricambiDettaglio, setRicambiDettaglio] = useState(null);
   const [ricambi2Dettaglio, setRicambi2Dettaglio] = useState(null);
-  const [articoliMag, setArticoliMag] = useState([]);
-  const [magPickerOpen, setMagPickerOpen] = useState(false);
-  const [magPickerId, setMagPickerId] = useState("");
-  const [magPickerQty, setMagPickerQty] = useState(1);
-  const [magPickerQuery, setMagPickerQuery] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewName, setPreviewName] = useState("preventivo.pdf");
   const { year } = useYear();
-
-  useEffect(() => {
-    if (!open) return;
-    api.get("/magazzino/articoli").then((r) => setArticoliMag(r.data || [])).catch(() => setArticoliMag([]));
-  }, [open]);
 
   useEffect(() => {
     if (cliente) {
@@ -167,29 +155,9 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
     }
   };
 
-  // --- Lavorazioni extra helpers ---
+  // Voci di ritiro/consegna fuori sede (salvate in lavorazioni_extra)
   const totaleExtra = (Array.isArray(f.lavorazioni_extra) ? f.lavorazioni_extra : [])
     .reduce((s, it) => s + (Number(it?.prezzo) || 0), 0);
-
-  const addExtraFromMagazzino = (articoloId, quantita = 1) => {
-    if (!articoloId) return;
-    if ((f.lavorazioni_extra || []).length >= MAX_EXTRA) {
-      toast.error(`Massimo ${MAX_EXTRA} lavorazioni extra`);
-      return;
-    }
-    const a = articoliMag.find((x) => x.id === articoloId);
-    if (!a) return;
-    const q = Math.max(Number(quantita) || 1, 0.01);
-    const prezzoUnit = Number(a.prezzo_listino) || 0;
-    const totale = +(q * prezzoUnit).toFixed(2);
-    const qLabel = Number.isInteger(q) ? q : q.toString().replace(".", ",");
-    const desc = `${a.codice ? `[${a.codice}] ` : ""}${a.nome} × ${qLabel} ${a.unita_misura || "pz"}`;
-    update("lavorazioni_extra", [
-      ...(f.lavorazioni_extra || []),
-      { descrizione: desc, prezzo: totale },
-    ]);
-    toast.success(`Aggiunto: ${a.nome} × ${qLabel}`);
-  };
 
   const totale =
     (Number(f.costo_sosta) || 0) + (Number(f.costo_copertura) || 0) +
@@ -608,13 +576,6 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
             </>
           )}
 
-          {/* Lavorazioni extra (component esterno) */}
-          <LavorazioniExtraSection
-            f={f}
-            update={update}
-            onOpenMagPicker={() => setMagPickerOpen(true)}
-          />
-
           <Separator />
 
           {/* Lavori & scadenze */}
@@ -668,14 +629,6 @@ export default function ClienteForm({ open, onOpenChange, cliente, onSaved, mode
           </Button>
         </SheetFooter>
       </SheetContent>
-
-      {/* Dialog: aggiungi articolo dal magazzino (component esterno) */}
-      <MagazzinoPickerDialog
-        open={magPickerOpen}
-        onOpenChange={setMagPickerOpen}
-        articoli={articoliMag}
-        onConfirm={addExtraFromMagazzino}
-      />
 
       <PdfPreviewOverlay
         open={previewOpen}

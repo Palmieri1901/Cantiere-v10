@@ -169,6 +169,13 @@ async def _startup():
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Migrazione anagrafica aziende: {e}")
     try:
+        from routers.lavori import migra_lavorazioni_extra
+        n = await migra_lavorazioni_extra()
+        if n:
+            logger.info(f"Lavorazioni extra spostate nello storico lavori per {n} clienti")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Migrazione lavorazioni extra: {e}")
+    try:
         await db.dipendenti.create_index("key_hash")
         await db.lavori_pending.create_index("client_uid", unique=True)
         await db.lavori_pending.create_index("stato")
