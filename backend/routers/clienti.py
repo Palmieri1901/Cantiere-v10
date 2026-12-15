@@ -325,7 +325,7 @@ async def preventivo_pdf(cliente_id: str):
     cantiere_doc = await db.cantiere.find_one({"id": "default"}, {"_id": 0}) or {}
     t_current = await get_tariffe_doc()
 
-    pdf_bytes = _build_preventivo_pdf(doc, lavori_docs, cantiere_doc, t_current)
+    pdf_bytes = _build_preventivo_pdf(doc, lavori_docs, cantiere_doc, t_current, completo=False)
     filename = f"preventivo_{doc.get('cognome','cliente').lower()}_{doc.get('nome','').lower()}.pdf"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),

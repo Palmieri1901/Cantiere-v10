@@ -376,7 +376,7 @@ def _build_storico_pdf(docs: list, cantiere_doc: dict) -> bytes:
     return buf.read()
 
 
-def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_current: Tariffe) -> bytes:
+def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_current: Tariffe, completo: bool = True) -> bytes:
     """Genera il PDF preventivo come bytes. Estratto per riuso in singolo + bulk export."""
     buf = io.BytesIO()
     pdf = SimpleDocTemplate(
@@ -502,6 +502,12 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
     costi_tbl = Table(dati, colWidths=[121*mm, 20*mm, 45*mm], repeatRows=1)
     costi_tbl.setStyle(TableStyle(stile))
     elems.append(costi_tbl)
+
+    # Il dettaglio costi della scheda finisce col totale: scadenze, note e condizioni solo nel preventivo rimessaggio
+    if not completo:
+        pdf.build(elems)
+        buf.seek(0)
+        return buf.getvalue()
 
     if doc.get("scadenza_antivegetativa") or doc.get("scadenza_manutenzione"):
         elems.append(Paragraph("PROSSIME SCADENZE", h2))
