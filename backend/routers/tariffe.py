@@ -106,8 +106,7 @@ async def ricalcola_costi_anno(anno: int):
                 fermo_lavaggio_attivo=bool(c.get("fermo_lavaggio_attivo", False)),
                 smaltimento_attivo=c.get("smaltimento_attivo", True) is not False,
             )
-            auto_costi.pop("ricambi_dettaglio", None)
-            auto_costi.pop("ricambi_2_dettaglio", None)
+            dettaglio_motore = {"m1": auto_costi.pop("ricambi_dettaglio", None), "m2": auto_costi.pop("ricambi_2_dettaglio", None)}
 
             override = bool(c.get("override_costi", False))
             manual_av = bool(c.get("alaggio_varo_attivo", False)) and str(c.get("destinazione_alaggio_varo")) == "altra"
@@ -119,6 +118,8 @@ async def ricalcola_costi_anno(anno: int):
                 if manual_av and k in ("costo_alaggio", "costo_varo"):
                     continue
                 updates[k] = v
+            if not override:
+                updates["motore_dettaglio_salvato"] = dettaglio_motore
             if updates:
                 updates["updated_at"] = datetime.now(timezone.utc).isoformat()
                 await db.clienti.update_one({"id": c["id"]}, {"$set": updates})

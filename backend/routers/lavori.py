@@ -109,6 +109,30 @@ async def sync_lavori_cliente(cliente_id: str):
         }})
 
 
+async def migra_dettaglio_motore():
+    """Salva il dettaglio ricambi motore nelle schede che non lo hanno, solo se torna esattamente col totale salvato."""
+    from helpers import get_tariffe_doc
+    from pdf_builders import importi_ricambi_da_tariffe
+    t = await get_tariffe_doc()
+    n = 0
+    async for c in db.clienti.find({"motore_dettaglio_salvato": None, "override_costi": {"$ne": True}}, {"_id": 0}):
+        snap = {}
+        for sfx, chiave, tot_k, attivo in (("", "m1", "costo_ricambi_totale", c.get("primo_motore_attivo") is not False),
+                                           ("_2", "m2", "costo_ricambi_motore_2_totale", bool(c.get("secondo_motore")))):
+            if not attivo:
+                snap[chiave] = None
+                continue
+            imp = importi_ricambi_da_tariffe(c, t, sfx)
+            if abs(round(sum(imp.values()), 2) - float(c.get(tot_k) or 0)) >= 0.01:
+                snap = None
+                break
+            snap[chiave] = imp
+        if snap is not None:
+            await db.clienti.update_one({"id": c["id"]}, {"$set": {"motore_dettaglio_salvato": snap}})
+            n += 1
+    return n
+
+
 async def migra_lavorazioni_extra():
     """Le vecchie «lavorazioni extra» della scheda cliente diventano un lavoro nello storico (stesso anno, stesso importo)."""
     n = 0

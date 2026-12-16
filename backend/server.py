@@ -169,10 +169,13 @@ async def _startup():
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Migrazione anagrafica aziende: {e}")
     try:
-        from routers.lavori import migra_lavorazioni_extra
+        from routers.lavori import migra_lavorazioni_extra, migra_dettaglio_motore
         n = await migra_lavorazioni_extra()
         if n:
             logger.info(f"Lavorazioni extra spostate nello storico lavori per {n} clienti")
+        n = await migra_dettaglio_motore()
+        if n:
+            logger.info(f"Dettaglio motore salvato per {n} clienti")
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Migrazione lavorazioni extra: {e}")
     try:

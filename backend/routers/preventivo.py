@@ -64,10 +64,10 @@ async def preventivo_pdf_inline(payload: PreventivoInline):
         fermo_lavaggio_attivo=bool(payload.fermo_lavaggio_attivo),
         smaltimento_attivo=payload.smaltimento_attivo is not False,
     )
-    auto_costi.pop("ricambi_dettaglio", None)
-    auto_costi.pop("ricambi_2_dettaglio", None)
+    dettaglio_motore = {"m1": auto_costi.pop("ricambi_dettaglio", None), "m2": auto_costi.pop("ricambi_2_dettaglio", None)}
 
     doc = payload.model_dump()
+    doc["motore_dettaglio_salvato"] = dettaglio_motore
     manual_alaggio_varo = (payload.alaggio_varo_attivo and payload.destinazione_alaggio_varo == "altra")
     for k, v in auto_costi.items():
         if manual_alaggio_varo and k in ("costo_alaggio", "costo_varo"):

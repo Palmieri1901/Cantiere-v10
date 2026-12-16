@@ -84,10 +84,9 @@ async def apri_anno(payload: ApriAnnoRequest):
                 fermo_lavaggio_attivo=bool(c.get("fermo_lavaggio_attivo", False)),
                 smaltimento_attivo=c.get("smaltimento_attivo", True) is not False,
             )
-            auto_costi.pop("ricambi_dettaglio", None)
-            auto_costi.pop("ricambi_2_dettaglio", None)
+            dettaglio_motore = {"m1": auto_costi.pop("ricambi_dettaglio", None), "m2": auto_costi.pop("ricambi_2_dettaglio", None)}
 
-            data = {**c, **auto_costi, "id": new_id, "anno": payload.anno,
+            data = {**c, **auto_costi, "motore_dettaglio_salvato": dettaglio_motore, "id": new_id, "anno": payload.anno,
                     "created_at": datetime.now(timezone.utc),
                     "updated_at": datetime.now(timezone.utc),
                     "note_lavori": "", "scadenza_antivegetativa": None, "scadenza_manutenzione": None}

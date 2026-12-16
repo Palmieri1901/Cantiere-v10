@@ -169,6 +169,7 @@ class Cliente(BaseModel):
     costo_lavaggio_inizio: float = 0.0
     costo_lavaggio_fine: float = 0.0
     costo_smaltimento: float = 0.0
+    motore_dettaglio_salvato: Optional[dict] = None
     costo_scafo_sporco: float = 0.0
     costo_movimentazione: float = 0.0
     costo_taccaggio: float = 0.0

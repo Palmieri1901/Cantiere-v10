@@ -1320,3 +1320,5 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - 2026-11-26: secondo documento «Segnalazione non conformità» (stesso componente con `tipo="non_conformita"`, testo dell'utente in `SEGNALAZIONE_DEFAULT`, impostazione `segnalazione_non_conformita`): lettera con luogo/data, destinatario, oggetto, dati motore, testo e firma del cantiere, senza firma del cliente. Endpoint `/api/suzuki/liberatoria/testo?tipo=` e `/pdf` con `tipo`. Verificato PDF 1 pagina e UI a 390px.
 
 
+
+- 2026-12-16: Eliminata la riga automatica «Altri ricambi / adeguamento» dal dettaglio manutenzione motore (PDF, lista unica, proforma). Causa: il dettaglio veniva ricostruito con le tariffe attuali e la differenza col totale salvato diventava una riga inventata. Ora il dettaglio esatto viene salvato con la scheda (`motore_dettaglio_salvato`, anche nei ricalcoli tariffe/anno); se non torna col totale (importo a mano o schede vecchie) si mostra solo «Manutenzione motore» con il totale. Migrazione all avvio: salvato il dettaglio per le schede che tornano.

@@ -153,8 +153,7 @@ async def create_cliente(payload: ClienteCreate):
         fermo_lavaggio_attivo=bool(payload.fermo_lavaggio_attivo),
         smaltimento_attivo=payload.smaltimento_attivo is not False,
     )
-    auto_costi.pop("ricambi_dettaglio", None)
-    auto_costi.pop("ricambi_2_dettaglio", None)
+    dettaglio_motore = {"m1": auto_costi.pop("ricambi_dettaglio", None), "m2": auto_costi.pop("ricambi_2_dettaglio", None)}
 
     data = payload.model_dump()
     data["nome"] = capitalizza_nome(data.get("nome"))
@@ -173,6 +172,7 @@ async def create_cliente(payload: ClienteCreate):
             data[k] = auto_costi[k]
         else:
             data[k] = val
+    data["motore_dettaglio_salvato"] = {} if payload.override_costi else dettaglio_motore
 
     cliente = Cliente(**{k: v for k, v in data.items() if v is not None or k in ("posto_barca", "scadenza_antivegetativa", "scadenza_manutenzione")})
     await db.clienti.insert_one(serialize(cliente))
@@ -250,8 +250,7 @@ async def update_cliente(cliente_id: str, payload: ClienteCreate):
         fermo_lavaggio_attivo=bool(payload.fermo_lavaggio_attivo if payload.fermo_lavaggio_attivo is not None else existing.get("fermo_lavaggio_attivo", False)),
         smaltimento_attivo=(payload.smaltimento_attivo if payload.smaltimento_attivo is not None else existing.get("smaltimento_attivo", True)) is not False,
     )
-    auto_costi.pop("ricambi_dettaglio", None)
-    auto_costi.pop("ricambi_2_dettaglio", None)
+    dettaglio_motore = {"m1": auto_costi.pop("ricambi_dettaglio", None), "m2": auto_costi.pop("ricambi_2_dettaglio", None)}
 
     data = payload.model_dump()
     data["nome"] = capitalizza_nome(data.get("nome"))
@@ -272,6 +271,7 @@ async def update_cliente(cliente_id: str, payload: ClienteCreate):
             data[k] = auto_costi[k]
         else:
             data[k] = val
+    data["motore_dettaglio_salvato"] = {} if payload.override_costi else dettaglio_motore
 
     merged = deserialize_cliente(existing)
     merged.update({k: v for k, v in data.items() if v is not None or k in ("posto_barca", "scadenza_antivegetativa", "scadenza_manutenzione")})
