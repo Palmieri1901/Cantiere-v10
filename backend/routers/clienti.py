@@ -313,7 +313,33 @@ async def conteggio(cliente_id: str):
     if not doc:
         raise HTTPException(404, "Cliente non trovato")
     sezioni, totale = conteggio_cliente(doc, await get_tariffe_doc())
-    return {"sezioni": sezioni, "totale": totale}
+    return {"sezioni": sezioni, "totale": totale, "motore_solo_totale": _motore_solo_totale(sezioni, doc)}
+
+
+def _motore_solo_totale(sezioni: list, doc: dict) -> bool:
+    if doc.get("override_costi"):
+        return False
+    return any(r.get("voce") == "Manutenzione motore" for s in sezioni for r in s["righe"])
+
+
+@router.post("/clienti/{cliente_id}/aggiorna-dettaglio-motore")
+async def aggiorna_dettaglio_motore(cliente_id: str, conferma: bool = False):
+    """Risalva la scheda con le tariffe attuali (come aprirla e salvarla). Senza conferma restituisce solo l'anteprima."""
+    from pdf_builders import conteggio_cliente
+    existing = await db.clienti.find_one({"id": cliente_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Cliente non trovato")
+    t = await get_tariffe_doc()
+    _, tot_prima = conteggio_cliente(existing, t)
+    payload = ClienteCreate(**{k: existing[k] for k in ClienteCreate.model_fields if k in existing})
+    await update_cliente(cliente_id, payload)
+    nuovo = await db.clienti.find_one({"id": cliente_id}, {"_id": 0})
+    _, tot_dopo = conteggio_cliente(nuovo, t)
+    if not conferma:
+        await db.clienti.replace_one({"id": cliente_id}, existing)
+    return {"salvato": conferma, "totale_prima": tot_prima, "totale_dopo": tot_dopo,
+            "motore_prima": float(existing.get("costo_manutenzione_motore") or 0),
+            "motore_dopo": float(nuovo.get("costo_manutenzione_motore") or 0)}
 
 
 @router.get("/clienti/{cliente_id}/preventivo.pdf")

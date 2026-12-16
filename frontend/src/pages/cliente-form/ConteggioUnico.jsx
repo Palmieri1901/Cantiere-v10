@@ -1,17 +1,20 @@
 import { useEffect, useState } from "react";
 import { api, fmtEuro } from "@/lib/api";
 import { Loader2 } from "lucide-react";
+import AvvisoDettaglioMotore from "./AvvisoDettaglioMotore";
 
 // Lista unica dei costi (come nel PDF): rimessaggio, manutenzione motore voce per voce, lavori eseguiti con le date
 export default function ConteggioUnico({ clienteId, aggiornato }) {
   const [d, setD] = useState(null);
+  const [rev, setRev] = useState(0);
   useEffect(() => {
     setD(null);
     api.get(`/clienti/${clienteId}/conteggio`).then((r) => setD(r.data)).catch(() => setD({ sezioni: [], totale: 0, errore: true }));
-  }, [clienteId, aggiornato]);
+  }, [clienteId, aggiornato, rev]);
   if (!d) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>;
   return (
     <div data-testid="conteggio-unico">
+      {d.motore_solo_totale && <AvvisoDettaglioMotore clienteId={clienteId} onSalvato={() => setRev((x) => x + 1)} />}
       <div className="rounded-md border border-border overflow-hidden">
         {d.sezioni.length === 0 && <div className="p-4 text-sm text-muted-foreground">{d.errore ? "Conteggio non disponibile" : "Nessun costo configurato"}</div>}
         {d.sezioni.map((s, si) => (
