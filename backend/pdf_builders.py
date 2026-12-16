@@ -129,7 +129,7 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
     motori = dettaglio_motori(doc, t)
     for m in motori:
         if len(motori) > 1 or m["potenza"]:
-            mot.append({"voce": f"{m['titolo']}{' — ' + str(int(m['potenza'])) + ' HP' if m['potenza'] else ''}", "gruppo": True, "importo": m["subtotale"]})
+            mot.append({"voce": f"{m['titolo']}{' — ' + str(int(m['potenza'])) + ' HP' if m['potenza'] else ''}", "gruppo": True, "importo": None})
         mot += [{"voce": r["voce"], "qta_txt": r["qta_txt"], "qta": r["qta"], "unit": r["unit"], "importo": r["importo"], "rientro": True} for r in m["righe"] if abs(r["importo"]) >= 0.01]
     diff = round(tot_mot - sum(m["subtotale"] for m in motori), 2)
     if abs(diff) >= 0.01:
@@ -142,7 +142,7 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
     for x in storico:
         for titolo, qta, pu, imp, hdr in righe_lavoro(x):
             if hdr:
-                lav.append({"voce": f"{_data_it(x.get('data'))} · {titolo}", "gruppo": True, "importo": round(float(x.get("costo") or 0), 2)})
+                lav.append({"voce": f"{_data_it(x.get('data'))} · {titolo}", "gruppo": True, "importo": None})
             elif imp:
                 try:
                     q = float(str(qta).split()[0].replace(",", ".")) if qta and pu else 1
