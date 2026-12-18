@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from database import db
+from sync_log import chiave
 
 router = APIRouter(prefix="/cestino", tags=["cestino"])
 GIORNI = 7
@@ -57,16 +58,21 @@ async def ripristina(batch: str):
     n = saltati = 0
     try:
         for v in voci:  # in ordine inverso: annulla prima le ultime operazioni
-            coll, _id = db[v["coll"]], v["doc"]["_id"]
+            coll, doc = db[v["coll"]], dict(v["doc"])
+            k = chiave(v["coll"])
+            # per codice applicativo (uguale su server e postazioni), altrimenti per _id
+            flt = {k: doc[k]} if doc.get(k) else {"_id": doc["_id"]}
+            if k in flt:
+                doc.pop("_id", None)
             if v.get("tipo") in ("nuovo", "prima"):
-                cur = await coll.find_one({"_id": _id}, {"_sync_ts": 1})
+                cur = await coll.find_one(flt, {"_sync_ts": 1})
                 if cur and float(cur.get("_sync_ts") or 0) > limite:
                     saltati += 1  # modificato dopo l'eliminazione: non tornare indietro su dati pi\u00f9 recenti
                     continue
             if v.get("tipo") == "nuovo":
-                await coll.delete_one({"_id": _id})
+                await coll.delete_one(flt)
             else:
-                await coll.replace_one({"_id": _id}, v["doc"], upsert=True)
+                await coll.replace_one(flt, doc, upsert=True)
                 n += v.get("tipo", "eliminato") == "eliminato"
     except DuplicateKeyError:
         raise HTTPException(409, "Non posso ripristinare: nel frattempo \u00e8 stato creato un elemento con lo stesso codice")

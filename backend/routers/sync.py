@@ -1,12 +1,14 @@
-"""Sincronizzazione bidirezionale tra installazioni (es. PC locale ↔ online).
+"""Sincronizzazione a specchio: un server centrale e tante postazioni locali.
 
-Entrambe le installazioni espongono /api/sync/*; quella con SYNC_PEER_URL configurato esegue
-periodicamente pull (modifiche del peer → locale) e push (modifiche locali → peer).
-Regola: vince l'ultima modifica (confronto `_sync_ts` per documento). Richiede SYNC_TOKEN uguale sui due lati.
+Il server (senza indirizzo configurato) espone /api/sync/*; ogni postazione con indirizzo + token
+esegue periodicamente pull (server → postazione) e push (postazione → server). Il server rigira a ogni
+postazione anche le modifiche arrivate dalle altre. Regola: vince l'ultima modifica (`_sync_ts`).
+Un solo token vale per tutte le postazioni.
 """
 import asyncio
 import os
 import secrets
+import socket
 import uuid
 from datetime import datetime, timezone
 
@@ -18,7 +20,7 @@ from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 from pymongo.errors import DuplicateKeyError
 
 from database import db, logger
-from sync_log import DOC_ESCLUSI, ESCLUSE, campi_sync, chiave, doc_escluso, filtra, is_file_coll, now_ts, set_origin
+from sync_log import DOC_ESCLUSI, ESCLUSE, campi_locali, chiave, doc_escluso, filtra, is_file_coll, now_ts, set_origin
 
 router = APIRouter(prefix="/sync")  # stato/ora: protetti dal login del gestionale
 peer_router = APIRouter(prefix="/api/sync")  # endpoint tra installazioni: protetti dal solo SYNC_TOKEN
@@ -26,13 +28,16 @@ PAGE = 500
 _stato = {"in_corso": False, "ultimo_ok": None, "ultimo_errore": "", "ultimo_tentativo": None, "inviati": 0, "ricevuti": 0, "scarto_orologio": 0}
 
 
-_cfg = {"token": "", "peer": ""}  # impostati dall'app (Impostazioni); prevalgono su .env
+_cfg = {"token": "", "peer": "", "nodo": ""}  # impostati dall'app (Impostazioni); prevalgono su .env. nodo = codice di questa postazione
 
 
 async def carica_config():
     d = await db["_sync_config"].find_one({"id": "cfg"}, {"_id": 0}) or {}
     _cfg["token"] = d.get("token") or ""
     _cfg["peer"] = d.get("peer") or ""
+    _cfg["nodo"] = d.get("nodo") or str(uuid.uuid4())
+    if not d.get("nodo"):
+        await db["_sync_config"].update_one({"id": "cfg"}, {"$set": {"nodo": _cfg["nodo"]}}, upsert=True)
 
 
 def _token() -> str:
@@ -48,11 +53,14 @@ def _check(x_sync_token: str):
         raise HTTPException(401, "Token di sincronizzazione non valido")
 
 
-async def _entries(since: float, exclude_origin: str | None):
-    q = {"ts": {"$gt": since}}
-    if exclude_origin:
-        q["origin"] = {"$ne": exclude_origin}
-    return await db["_sync_log"].find(q, {"_id": 0}).sort("ts", 1).limit(PAGE).to_list(PAGE)
+async def _entries(since: float, nodo: str):
+    """Modifiche registrate qui dopo `since`, tranne quelle arrivate proprio dalla postazione che chiede."""
+    q = {"seq": {"$gt": since}}
+    if nodo:
+        q["$nor"] = [{"origin": "sync", "nodo": nodo}]
+    else:  # postazione non aggiornata: comportamento precedente
+        q["origin"] = {"$ne": "sync"}
+    return await db["_sync_log"].find(q, {"_id": 0}).sort("seq", 1).limit(PAGE).to_list(PAGE)
 
 
 async def _da_inviare() -> list:
@@ -67,7 +75,7 @@ def _bucket(coll: str) -> AsyncIOMotorGridFSBucket:
 async def _with_docs(entries: list) -> list:
     out = []
     for e in entries:
-        item = {"coll": e["coll"], "doc_id": e["doc_id"], "op": e["op"], "ts": e["ts"]}
+        item = {"coll": e["coll"], "doc_id": e["doc_id"], "op": e["op"], "ts": e["ts"], "seq": e.get("seq") or e["ts"]}
         if is_file_coll(e["coll"]):
             if e["op"] == "upsert" and await db[e["coll"]].count_documents({"_id": ObjectId(e["doc_id"])}) == 0:
                 item["op"] = "delete"
@@ -82,10 +90,12 @@ async def _with_docs(entries: list) -> list:
 
 
 @peer_router.get("/changes")
-async def changes(since: float = 0, x_sync_token: str = Header(default="")):
-    """Modifiche fatte su questa installazione (escluse quelle ricevute via sync) dopo `since`."""
+async def changes(since: float = 0, x_sync_token: str = Header(default=""), x_sync_nodo: str = Header(default=""), x_sync_nome: str = Header(default="")):
+    """Modifiche registrate su questa installazione dopo `since` (anche quelle arrivate dalle altre postazioni)."""
     _check(x_sync_token)
-    entries = await _entries(since, exclude_origin="sync")
+    if x_sync_nodo:
+        await db["_sync_nodi"].update_one({"id": x_sync_nodo}, {"$set": {"nome": x_sync_nome[:80], "ultimo_contatto": now_ts()}}, upsert=True)
+    entries = await _entries(since, x_sync_nodo)
     return _bson({"changes": await _with_docs(entries), "has_more": len(entries) == PAGE, "server_ts": now_ts()})
 
 
@@ -132,7 +142,12 @@ async def _iter(stream, size: int = 1024 * 1024):
         yield chunk
 
 
-async def store_file(coll: str, doc_id: str, data: bytes, info: dict) -> bool:
+async def _segna(coll: str, did: str, op: str, ts: float, nodo: str):
+    """Registra una modifica ricevuta: non torna alla postazione che l'ha inviata, ma va alle altre."""
+    await db["_sync_log"].update_one({"coll": coll, "doc_id": did}, {"$set": {"op": op, "ts": ts, "seq": now_ts(), "origin": "sync", "nodo": nodo}}, upsert=True)
+
+
+async def store_file(coll: str, doc_id: str, data: bytes, info: dict, nodo: str = "") -> bool:
     """Salva un file ricevuto dal peer con lo stesso id; vince il più recente."""
     oid = ObjectId(doc_id)
     ts = float(info.get("_sync_ts") or 0)
@@ -145,19 +160,19 @@ async def store_file(coll: str, doc_id: str, data: bytes, info: dict) -> bool:
     try:
         await _bucket(coll).upload_from_stream_with_id(oid, info.get("filename") or "file", data, metadata=info.get("metadata") or {})
         await db[coll].update_one({"_id": oid}, {"$set": {"_sync_ts": ts}})
-        await db["_sync_log"].update_one({"coll": coll, "doc_id": doc_id}, {"$set": {"op": "upsert", "ts": ts, "origin": "sync"}}, upsert=True)
+        await _segna(coll, doc_id, "upsert", ts, nodo)
     finally:
         _origin_reset(tok)
     return True
 
 
 @peer_router.put("/file")
-async def put_file(request: Request, coll: str, doc_id: str, x_sync_token: str = Header(default="")):
+async def put_file(request: Request, coll: str, doc_id: str, x_sync_token: str = Header(default=""), x_sync_nodo: str = Header(default="")):
     _check(x_sync_token)
     if not is_file_coll(coll):
         raise HTTPException(400, "Non è una collezione di file")
     info = json_util.loads(request.headers.get("X-Sync-File") or "{}")
-    return {"salvato": await store_file(coll, doc_id, await request.body(), info)}
+    return {"salvato": await store_file(coll, doc_id, await request.body(), info, x_sync_nodo)}
 
 
 def _bson(data) -> Response:
@@ -165,7 +180,7 @@ def _bson(data) -> Response:
     return Response(json_util.dumps(data), media_type="application/json")
 
 
-async def apply_changes(changes: list, scarto: float = 0) -> int:
+async def apply_changes(changes: list, scarto: float = 0, nodo: str = "") -> int:
     """Applica modifiche ricevute con regola 'ultima modifica vince'. Ritorna quante applicate.
     `scarto`: di quanto l'orologio del peer è avanti rispetto al nostro (riporta le ore sul nostro orologio)."""
     tok = set_origin("sync")
@@ -180,54 +195,55 @@ async def apply_changes(changes: list, scarto: float = 0) -> int:
                     cur = await db[coll].find_one({"_id": ObjectId(did)}, {"_sync_ts": 1})
                     if cur is not None and float(cur.get("_sync_ts") or 0) <= ts:
                         await _bucket(coll).delete(ObjectId(did))
-                        await db["_sync_log"].update_one({"coll": coll, "doc_id": did}, {"$set": {"op": "delete", "ts": ts, "origin": "sync"}}, upsert=True)
+                        await _segna(coll, did, "delete", ts, nodo)
                         n += 1
                 continue
-            cur = await db[coll].find_one({chiave(coll): did}, {"_id": 0, "_sync_ts": 1})
+            k = chiave(coll)
+            cur = await db[coll].find_one({k: did}, {"_id": 0, "_sync_ts": 1})
             cur_ts = float((cur or {}).get("_sync_ts") or 0)
-            campi = campi_sync(coll, did)
-            if campi:  # credenziali: solo i campi ammessi, mai cancellazioni
-                if c["op"] != "delete" and (cur is None or cur_ts < ts):
-                    await _applica_credenziali(coll, did, c.get("doc") or {}, campi, ts)
-                    n += 1
-                continue
             if c["op"] == "delete":
                 if cur is not None and cur_ts <= ts:
-                    await db[coll].delete_one({"id": did})
-                    await db["_sync_log"].update_one({"coll": coll, "doc_id": did}, {"$set": {"ts": ts}})
+                    await db[coll].delete_one({k: did})
+                    await _segna(coll, did, "delete", ts, nodo)
                     n += 1
-            else:
-                doc = c.get("doc") or {}
+                continue
+            locali = campi_locali(coll, did)
+            if locali:  # credenziali: si aggiornano i campi, restano i segnaposto env_* di questa installazione
                 if cur is None or cur_ts < ts:
-                    doc = {**doc, "_sync_ts": ts}
-                    try:
-                        await db[coll].replace_one({"id": did}, doc, upsert=True)
-                    except DuplicateKeyError as e:  # stesso valore univoco (es. email utente) con id diverso: vince il documento in arrivo
-                        kv = (getattr(e, "details", None) or {}).get("keyValue") or {}
-                        if not kv:
-                            raise
-                        await db[coll].delete_many({**kv, "id": {"$ne": did}})
-                        await db[coll].replace_one({"id": did}, doc, upsert=True)
-                    await db["_sync_log"].update_one({"coll": coll, "doc_id": did}, {"$set": {"ts": ts}})
+                    await _applica_credenziali(coll, did, c.get("doc") or {}, locali, ts)
+                    await _segna(coll, did, "upsert", ts, nodo)
                     n += 1
+                continue
+            if cur is not None and cur_ts >= ts:
+                continue
+            doc = {**(c.get("doc") or {}), "_sync_ts": ts}
+            try:
+                await db[coll].replace_one({"id": did}, doc, upsert=True)
+            except DuplicateKeyError as e:  # stesso valore univoco (es. email utente) con id diverso: vince il documento in arrivo
+                kv = (getattr(e, "details", None) or {}).get("keyValue") or {}
+                if not kv:
+                    raise
+                await db[coll].delete_many({**kv, "id": {"$ne": did}})
+                await db[coll].replace_one({"id": did}, doc, upsert=True)
+            await _segna(coll, did, "upsert", ts, nodo)
+            n += 1
     finally:
         _origin_reset(tok)
     return n
 
 
-async def _applica_credenziali(coll: str, did: str, doc: dict, campi: set, ts: float):
-    """Aggiorna password/PIN arrivati dall'altra installazione; *_customized=True così il seed da .env non li sovrascrive."""
+async def _applica_credenziali(coll: str, did: str, doc: dict, locali: set, ts: float):
+    """Aggiorna utenti/PIN arrivati da un'altra installazione; *_customized=True così il seed da .env non li sovrascrive."""
     k = chiave(coll)
-    s = {f: v for f, v in doc.items() if f in campi and f != k}
+    s = {f: v for f, v in doc.items() if f not in locali and f not in (k, "_id")}
     s["_sync_ts"] = ts
     ins = {}
     if coll == "users":
         s["password_customized"] = True
-        ins = {"id": str(uuid.uuid4()), "nome": did.split("@")[0].title(), "created_at": datetime.now(timezone.utc).isoformat()}
+        ins = {f: v for f, v in {"id": str(uuid.uuid4()), "nome": did.split("@")[0].title(), "created_at": datetime.now(timezone.utc).isoformat()}.items() if f not in s}
     else:
         s["pin_customized"] = True
     await db[coll].update_one({k: did}, {"$set": s, **({"$setOnInsert": ins} if ins else {})}, upsert=True)
-    await db["_sync_log"].update_one({"coll": coll, "doc_id": did}, {"$set": {"op": "upsert", "ts": ts, "origin": "sync"}}, upsert=True)
     logger.info(f"sync: credenziali aggiornate dall'altra installazione ({coll}/{did})")
 
 
@@ -271,10 +287,10 @@ def _origin_reset(tok):
 
 
 @peer_router.post("/apply")
-async def apply_remote(request: Request, x_sync_token: str = Header(default="")):
+async def apply_remote(request: Request, x_sync_token: str = Header(default=""), x_sync_nodo: str = Header(default="")):
     _check(x_sync_token)
     body = json_util.loads((await request.body()).decode() or "{}")
-    return {"applicate": await apply_changes(body.get("changes") or [])}
+    return {"applicate": await apply_changes(body.get("changes") or [], nodo=x_sync_nodo)}
 
 
 # ---------- client (gira solo dove SYNC_PEER_URL è configurato) ----------
@@ -294,26 +310,45 @@ async def _misura_scarto(cl, peer: str, h: dict) -> float:
     return float(r["server_ts"]) - (t0 + t1) / 2
 
 
+async def _invia_tutto(cl, peer: str, h: dict, scarto: float) -> int:
+    """Invia al server tutti i dati di questa postazione (una volta, al collegamento): vince comunque il più recente."""
+    n = 0
+    for coll in await db.list_collection_names():
+        if coll in ESCLUSE or coll.startswith("system.") or coll.endswith(".chunks") or is_file_coll(coll):
+            continue
+        k, skip = chiave(coll), 0
+        while True:
+            docs = await db[coll].find({k: {"$exists": True}}, {"_id": 0}).skip(skip).limit(PAGE).to_list(PAGE)
+            if not docs:
+                break
+            payload = [{"coll": coll, "doc_id": d[k], "op": "upsert", "ts": float(d.get("_sync_ts") or 0) + scarto, "doc": filtra(coll, d[k], d)}
+                       for d in docs if d.get(k) and float(d.get("_sync_ts") or 0) > 0]
+            if payload:
+                r = (await cl.post(f"{peer}/api/sync/apply", content=json_util.dumps({"changes": payload}), headers={**h, "Content-Type": "application/json"})).raise_for_status().json()
+                n += int(r.get("applicate") or 0)
+            skip += len(docs)
+            if len(docs) < PAGE:
+                break
+    return n
+
+
 async def sync_once() -> dict:
     peer = _peer()
     if not peer or not _token() or _stato["in_corso"]:
         return _stato
     _stato["in_corso"] = True
     _stato["ultimo_tentativo"] = now_ts()
-    h = {"X-Sync-Token": _token()}
+    h = {"X-Sync-Token": _token(), "X-Sync-Nodo": _cfg["nodo"], "X-Sync-Nome": socket.gethostname()[:80]}
     try:
         async with httpx.AsyncClient(timeout=60) as cl:
             s = await _state()
             scarto = await _misura_scarto(cl, peer, h)
             _stato["scarto_orologio"] = round(scarto)
-            if not s.get("orologio_v2"):  # prima dell'aggiornamento le modifiche con orologio sfasato potevano essere scartate: si reinvia tutto
-                await db["_sync_log"].update_many({"origin": {"$ne": "sync"}, "ts": {"$gt": float(s.get("push_ts") or 0) - 30 * 86400}}, {"$unset": {"inviato": ""}})
-                await db["_sync_log"].update_many({"origin": {"$ne": "sync"}, "ts": {"$lte": float(s.get("push_ts") or 0) - 30 * 86400}}, {"$set": {"inviato": True}})
-                s["orologio_v2"] = True
-                await _save_state(s)
-            # 1) primo allineamento completo
+            if not s.get("specchio_v3"):  # nuova versione a specchio: si riallinea tutto una volta
+                s["pull_ts"] = None
+            # 1) primo allineamento completo: prima tutto dal server, poi tutto il resto di questa postazione al server
             if s.get("pull_ts") is None:
-                start = now_ts()
+                start = now_ts() + scarto  # sull'orologio del server
                 colls = (await cl.get(f"{peer}/api/sync/collections", headers=h)).raise_for_status().json()
                 _stato["ricevuti"] = 0
                 for coll in colls:
@@ -326,14 +361,16 @@ async def sync_once() -> dict:
                         skip += len(r["docs"])
                         if not r["has_more"]:
                             break
-                s["pull_ts"] = start
+                await db["_sync_log"].update_many({"origin": {"$ne": "sync"}}, {"$set": {"inviato": True}})
+                _stato["inviati"] = await _invia_tutto(cl, peer, h, scarto)
+                s["pull_ts"], s["specchio_v3"] = start, True
                 await _save_state(s)
             # 2) pull incrementale
             while True:
                 r = json_util.loads((await cl.get(f"{peer}/api/sync/changes", params={"since": s["pull_ts"]}, headers=h)).raise_for_status().text)
                 if r["changes"]:
                     _stato["ricevuti"] += await apply_changes(r["changes"], scarto) + await _pull_files(cl, peer, h, r["changes"], scarto)
-                    s["pull_ts"] = max(c["ts"] for c in r["changes"])
+                    s["pull_ts"] = max(c.get("seq") or c["ts"] for c in r["changes"])
                     await _save_state(s)
                 if not r["has_more"]:
                     break
@@ -363,6 +400,9 @@ async def pulisci_log_esclusi():
     """Rimuove dal registro le voci di collezioni/documenti ora esclusi (installazioni aggiornate)."""
     filtro = [{"coll": {"$in": list(ESCLUSE)}}] + [{"coll": c, "doc_id": {"$in": list(ids)}} for c, ids in DOC_ESCLUSI.items()]
     await db["_sync_log"].delete_many({"$or": filtro})
+    await db["_sync_log"].update_many({"seq": {"$exists": False}}, [{"$set": {"seq": "$ts"}}])
+    async for v in db["_cestino"].find({"id": {"$exists": False}}, {"_id": 1}):  # il cestino ora viaggia: serve un codice
+        await db["_cestino"].update_one({"_id": v["_id"]}, {"$set": {"id": str(uuid.uuid4())}})
 
 
 async def sync_loop():
@@ -377,12 +417,13 @@ async def sync_loop():
 @router.get("/stato")
 async def stato():
     pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}) if _peer() else 0
-    return {**_stato, "peer": _peer(), "configurato": bool(_peer() and _token()), "token_presente": bool(_token()), "in_attesa_di_invio": pend}
+    postazioni = [] if _peer() else await db["_sync_nodi"].find({}, {"_id": 0}).sort("ultimo_contatto", -1).to_list(50)
+    return {**_stato, "peer": _peer(), "configurato": bool(_peer() and _token()), "token_presente": bool(_token()), "in_attesa_di_invio": pend, "postazioni": postazioni}
 
 
 async def _salva_config(token: str, peer: str):
     old_peer = _peer()
-    await db["_sync_config"].replace_one({"id": "cfg"}, {"id": "cfg", "token": token, "peer": peer}, upsert=True)
+    await db["_sync_config"].replace_one({"id": "cfg"}, {"id": "cfg", "token": token, "peer": peer, "nodo": _cfg["nodo"]}, upsert=True)
     _cfg.update(token=token, peer=peer)
     if _peer() != old_peer:
         await db["_sync_state"].delete_many({})

@@ -135,6 +135,7 @@ async def _startup():
     await db.users.create_index("email", unique=True)
     await db["_sync_log"].create_index([("coll", 1), ("doc_id", 1)], unique=True)
     await db["_sync_log"].create_index("ts")
+    await db["_sync_log"].create_index("seq")
     asyncio.create_task(sync.sync_loop())
     await officina.ensure_indexes()
     try:

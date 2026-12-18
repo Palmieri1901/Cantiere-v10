@@ -62,7 +62,7 @@ async def salva_ai_config(p: AiConfigIn):
 
 @router.put("/chiave")
 async def salva_chiave(p: ChiaveIn):
-    """Chiave Gemini inserita dall'app (locale a questa installazione, mai mostrata né sincronizzata)."""
+    """Chiave Gemini inserita dall'app (mai mostrata; viaggia con la sincronizzazione su server e postazioni)."""
     k = p.gemini_api_key.strip()
     if k:
         try:

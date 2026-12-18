@@ -6,18 +6,18 @@ I documenti sono identificati dal campo applicativo `id` (uuid); quelli senza `i
 """
 import contextvars
 import time
+import uuid
 
 from motor.motor_asyncio import AsyncIOMotorCollection
 
-ESCLUSE = {"_sync_log", "_sync_state", "_sync_config", "_cestino", "fs.files", "fs.chunks", "password_reset_tokens",
-           "webauthn_credentials", "webauthn_challenges"}
-# Documenti locali a ogni installazione (codice email temporaneo, cartella backup, chiavi/modello AI): mai sincronizzati
-DOC_ESCLUSI = {"app_settings": {"backup_info", "recupero_codice", "ai_config", "ai_chiavi", "blocco_accessi"}}
-# Credenziali: sincronizzate solo in parte (hash, mai in chiaro); env_password_hash/env_pin_hash restano locali
+# Solo i registri interni della sincronizzazione restano locali: tutti i dati vengono specchiati
+ESCLUSE = {"_sync_log", "_sync_state", "_sync_config", "_sync_nodi"}
+DOC_ESCLUSI: dict = {}
 CHIAVE = {"users": "email"}
-CAMPI = {
-    "users": {"email", "role", "password_hash", "password_customized", "password_updated_at"},
-    ("app_settings", "auth"): {"id", "recovery_pin_hash", "pin_customized", "pin_updated_at"},
+# Credenziali: tutto viaggia (solo hash, mai in chiaro) tranne i segnaposto del .env di ogni installazione
+LOCALI = {
+    "users": {"env_password_hash"},
+    ("app_settings", "auth"): {"env_pin_hash"},
 }
 
 
@@ -29,26 +29,26 @@ def chiave(coll: str) -> str:
     return CHIAVE.get(coll, "id")
 
 
-def campi_sync(coll: str, doc_id=None) -> set | None:
-    return CAMPI.get(coll) or CAMPI.get((coll, doc_id))
+def campi_locali(coll: str, doc_id=None) -> set | None:
+    return LOCALI.get(coll) or LOCALI.get((coll, doc_id))
 
 
 def filtra(coll: str, doc_id, doc: dict) -> dict:
-    """Per i documenti di credenziali lascia solo i campi sincronizzabili (+ _sync_ts)."""
-    f = campi_sync(coll, doc_id)
-    return doc if not f else {k: v for k, v in doc.items() if k in f or k == "_sync_ts"}
+    """Toglie i campi che restano propri di ogni installazione (env_*)."""
+    f = campi_locali(coll, doc_id)
+    return doc if not f else {k: v for k, v in doc.items() if k not in f}
 
 
 def _irrilevante(coll: str, flt, update) -> bool:
-    """Update su credenziali che non tocca campi sincronizzati (es. ultimo accesso, env_*): non va registrato."""
+    """Update che tocca solo campi locali (env_*): non va registrato."""
     doc_id = flt.get("id") if isinstance(flt, dict) and isinstance(flt.get("id"), str) else None
-    f = campi_sync(coll, doc_id)
+    f = campi_locali(coll, doc_id)
     if not f or not isinstance(update, dict):
         return False
     keys = set()
     for op in ("$set", "$unset", "$setOnInsert"):
         keys |= set((update.get(op) or {}).keys())
-    return not (keys & f)
+    return bool(keys) and keys <= f
 _origin = contextvars.ContextVar("sync_origin", default="local")
 # Cestino della richiesta DELETE in corso: {"batch": id, "n": documenti salvati} (vedi middleware in server.py)
 cestino_ctx = contextvars.ContextVar("cestino", default=None)
@@ -77,7 +77,7 @@ def is_file_coll(name: str) -> bool:
 async def _al_cestino(coll, flt, multi: bool, tipo: str = "eliminato"):
     """Durante una DELETE salva i documenti eliminati o modificati (stato precedente) per poter annullare tutto."""
     c = cestino_ctx.get()
-    if not c or _origin.get() != "local" or is_file_coll(coll.name):
+    if not c or _origin.get() != "local" or is_file_coll(coll.name) or coll.name == "_cestino":
         return
     docs = await coll.find(flt).to_list(5000) if multi else [d for d in [await coll.find_one(flt)] if d]
     voci = []
@@ -87,7 +87,7 @@ async def _al_cestino(coll, flt, multi: bool, tipo: str = "eliminato"):
             continue  # conta solo lo stato prima della richiesta
         c["visti"].add(key)
         c["seq"] += 1
-        voci.append({"batch": c["batch"], "seq": c["seq"], "tipo": tipo, "coll": coll.name, "doc": d, "ts": time.time(), "path": c.get("path", "")})
+        voci.append({"id": str(uuid.uuid4()), "batch": c["batch"], "seq": c["seq"], "tipo": tipo, "coll": coll.name, "doc": d, "ts": time.time(), "path": c.get("path", "")})
     if voci:
         await coll.database["_cestino"].insert_many(voci)
         if tipo == "eliminato":
@@ -98,13 +98,15 @@ async def _nuovi_al_cestino(coll, oids):
     """Documenti creati durante una DELETE (es. movimenti di storno): all'annullamento vanno tolti."""
     c = cestino_ctx.get()
     oids = [o for o in oids if o is not None]
-    if not c or not oids or _origin.get() != "local" or is_file_coll(coll.name):
+    if not c or not oids or _origin.get() != "local" or is_file_coll(coll.name) or coll.name == "_cestino":
         return
     voci = []
+    k = chiave(coll.name)
     for o in oids:
         c["visti"].add((coll.name, str(o)))
         c["seq"] += 1
-        voci.append({"batch": c["batch"], "seq": c["seq"], "tipo": "nuovo", "coll": coll.name, "doc": {"_id": o}, "ts": time.time()})
+        d = await coll.find_one({"_id": o}, {k: 1}) or {}
+        voci.append({"id": str(uuid.uuid4()), "batch": c["batch"], "seq": c["seq"], "tipo": "nuovo", "coll": coll.name, "doc": {"_id": o, **({k: d[k]} if d.get(k) else {})}, "ts": time.time()})
     await coll.database["_cestino"].insert_many(voci)
 
 
@@ -126,15 +128,23 @@ async def _log(coll: AsyncIOMotorCollection, ids: list, op: str, ts: float):
     for i in ids:
         if doc_escluso(coll.name, i):
             continue
-        await log.update_one({"coll": coll.name, "doc_id": i}, {"$set": {"op": op, "ts": ts, "origin": _origin.get()}, "$unset": {"inviato": ""}}, upsert=True)
+        # ts = ora della modifica (vince la più recente); seq = ora di registrazione qui (ordine del flusso verso le postazioni)
+        await log.update_one({"coll": coll.name, "doc_id": i}, {"$set": {"op": op, "ts": ts, "seq": now_ts(), "origin": _origin.get(), "nodo": ""}, "$unset": {"inviato": ""}}, upsert=True)
 
 
 def _with_ts(update, ts: float):
     if isinstance(update, list):  # pipeline
         return update + [{"$set": {"_sync_ts": ts}}]
     u = dict(update or {})
+    if _origin.get() == "sync" and "_sync_ts" in u.get("$set", {}):
+        return u  # modifica ricevuta: conserva l'ora originale
     u["$set"] = {**u.get("$set", {}), "_sync_ts": ts}
     return u
+
+
+def _stampa_ts(doc: dict, ts: float):
+    if _origin.get() != "sync" or "_sync_ts" not in doc:
+        doc["_sync_ts"] = ts
 
 
 async def _resolve_ids(coll, flt, multi: bool) -> list:
@@ -161,7 +171,7 @@ def install():
     async def insert_one(self, doc, *a, **k):
         ts = now_ts()
         if not _esclusa(self.name) and isinstance(doc, dict):
-            doc["_sync_ts"] = ts
+            _stampa_ts(doc, ts)
         r = await o_insert_one(self, doc, *a, **k)
         if not _esclusa(self.name):
             await _nuovi_al_cestino(self, [r.inserted_id])
@@ -203,7 +213,7 @@ def install():
     async def replace_one(self, flt, doc, *a, **k):
         ts = now_ts()
         if not _esclusa(self.name) and isinstance(doc, dict):
-            doc["_sync_ts"] = ts
+            _stampa_ts(doc, ts)
             await _al_cestino(self, flt, False, "prima")
         r = await o_replace_one(self, flt, doc, *a, **k)
         if not _esclusa(self.name):
