@@ -126,7 +126,7 @@ async def _log(coll: AsyncIOMotorCollection, ids: list, op: str, ts: float):
     for i in ids:
         if doc_escluso(coll.name, i):
             continue
-        await log.update_one({"coll": coll.name, "doc_id": i}, {"$set": {"op": op, "ts": ts, "origin": _origin.get()}}, upsert=True)
+        await log.update_one({"coll": coll.name, "doc_id": i}, {"$set": {"op": op, "ts": ts, "origin": _origin.get()}, "$unset": {"inviato": ""}}, upsert=True)
 
 
 def _with_ts(update, ts: float):

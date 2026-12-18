@@ -23,7 +23,7 @@ from sync_log import DOC_ESCLUSI, ESCLUSE, campi_sync, chiave, doc_escluso, filt
 router = APIRouter(prefix="/sync")  # stato/ora: protetti dal login del gestionale
 peer_router = APIRouter(prefix="/api/sync")  # endpoint tra installazioni: protetti dal solo SYNC_TOKEN
 PAGE = 500
-_stato = {"in_corso": False, "ultimo_ok": None, "ultimo_errore": "", "ultimo_tentativo": None, "inviati": 0, "ricevuti": 0}
+_stato = {"in_corso": False, "ultimo_ok": None, "ultimo_errore": "", "ultimo_tentativo": None, "inviati": 0, "ricevuti": 0, "scarto_orologio": 0}
 
 
 _cfg = {"token": "", "peer": ""}  # impostati dall'app (Impostazioni); prevalgono su .env
@@ -53,6 +53,11 @@ async def _entries(since: float, exclude_origin: str | None):
     if exclude_origin:
         q["origin"] = {"$ne": exclude_origin}
     return await db["_sync_log"].find(q, {"_id": 0}).sort("ts", 1).limit(PAGE).to_list(PAGE)
+
+
+async def _da_inviare() -> list:
+    """Modifiche locali non ancora inviate (indipendente dall'orologio)."""
+    return await db["_sync_log"].find({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}, {"_id": 0}).sort("ts", 1).limit(PAGE).to_list(PAGE)
 
 
 def _bucket(coll: str) -> AsyncIOMotorGridFSBucket:
@@ -160,13 +165,14 @@ def _bson(data) -> Response:
     return Response(json_util.dumps(data), media_type="application/json")
 
 
-async def apply_changes(changes: list) -> int:
-    """Applica modifiche ricevute con regola 'ultima modifica vince'. Ritorna quante applicate."""
+async def apply_changes(changes: list, scarto: float = 0) -> int:
+    """Applica modifiche ricevute con regola 'ultima modifica vince'. Ritorna quante applicate.
+    `scarto`: di quanto l'orologio del peer è avanti rispetto al nostro (riporta le ore sul nostro orologio)."""
     tok = set_origin("sync")
     n = 0
     try:
         for c in changes:
-            coll, did, ts = c["coll"], c["doc_id"], float(c.get("ts") or 0)
+            coll, did, ts = c["coll"], c["doc_id"], float(c.get("ts") or 0) - scarto
             if coll in ESCLUSE or not did or doc_escluso(coll, did):
                 continue
             if is_file_coll(coll):  # i contenuti viaggiano via /file; qui solo le cancellazioni
@@ -225,7 +231,7 @@ async def _applica_credenziali(coll: str, did: str, doc: dict, campi: set, ts: f
     logger.info(f"sync: credenziali aggiornate dall'altra installazione ({coll}/{did})")
 
 
-async def _pull_files(cl, peer: str, h: dict, changes: list) -> int:
+async def _pull_files(cl, peer: str, h: dict, changes: list, scarto: float = 0) -> int:
     """Scarica dal peer i file nuovi/modificati indicati nelle modifiche."""
     n = 0
     for c in changes:
@@ -235,12 +241,14 @@ async def _pull_files(cl, peer: str, h: dict, changes: list) -> int:
         if r.status_code == 404:
             continue
         r.raise_for_status()
-        if await store_file(c["coll"], c["doc_id"], r.content, json_util.loads(r.headers.get("X-Sync-File") or "{}")):
+        info = json_util.loads(r.headers.get("X-Sync-File") or "{}")
+        info["_sync_ts"] = float(info.get("_sync_ts") or 0) - scarto
+        if await store_file(c["coll"], c["doc_id"], r.content, info):
             n += 1
     return n
 
 
-async def _push_files(cl, peer: str, h: dict, payload: list) -> int:
+async def _push_files(cl, peer: str, h: dict, payload: list, scarto: float = 0) -> int:
     n = 0
     for c in payload:
         if not is_file_coll(c["coll"]) or c["op"] != "upsert":
@@ -250,7 +258,7 @@ async def _push_files(cl, peer: str, h: dict, payload: list) -> int:
         if not meta:
             continue
         data = await (await _bucket(c["coll"]).open_download_stream(oid)).read()
-        info = {"filename": meta.get("filename") or "file", "metadata": meta.get("metadata") or {}, "_sync_ts": meta.get("_sync_ts") or c["ts"]}
+        info = {"filename": meta.get("filename") or "file", "metadata": meta.get("metadata") or {}, "_sync_ts": meta["_sync_ts"] + scarto if meta.get("_sync_ts") else c["ts"]}
         r = (await cl.put(f"{peer}/api/sync/file", params={"coll": c["coll"], "doc_id": c["doc_id"]}, content=data,
                           headers={**h, "X-Sync-File": json_util.dumps(info), "Content-Type": "application/octet-stream"})).raise_for_status().json()
         n += int(bool(r.get("salvato")))
@@ -278,6 +286,14 @@ async def _save_state(s: dict):
     await db["_sync_state"].replace_one({"id": "peer"}, s, upsert=True)
 
 
+async def _misura_scarto(cl, peer: str, h: dict) -> float:
+    """Di quanti secondi l'orologio del peer è avanti rispetto al nostro (negativo se indietro)."""
+    t0 = now_ts()
+    r = json_util.loads((await cl.get(f"{peer}/api/sync/changes", params={"since": 1e12}, headers=h)).raise_for_status().text)
+    t1 = now_ts()
+    return float(r["server_ts"]) - (t0 + t1) / 2
+
+
 async def sync_once() -> dict:
     peer = _peer()
     if not peer or not _token() or _stato["in_corso"]:
@@ -288,6 +304,13 @@ async def sync_once() -> dict:
     try:
         async with httpx.AsyncClient(timeout=60) as cl:
             s = await _state()
+            scarto = await _misura_scarto(cl, peer, h)
+            _stato["scarto_orologio"] = round(scarto)
+            if not s.get("orologio_v2"):  # prima dell'aggiornamento le modifiche con orologio sfasato potevano essere scartate: si reinvia tutto
+                await db["_sync_log"].update_many({"origin": {"$ne": "sync"}, "ts": {"$gt": float(s.get("push_ts") or 0) - 30 * 86400}}, {"$unset": {"inviato": ""}})
+                await db["_sync_log"].update_many({"origin": {"$ne": "sync"}, "ts": {"$lte": float(s.get("push_ts") or 0) - 30 * 86400}}, {"$set": {"inviato": True}})
+                s["orologio_v2"] = True
+                await _save_state(s)
             # 1) primo allineamento completo
             if s.get("pull_ts") is None:
                 start = now_ts()
@@ -299,7 +322,7 @@ async def sync_once() -> dict:
                         r = json_util.loads((await cl.get(f"{peer}/api/sync/snapshot", params={"coll": coll, "skip": skip}, headers=h)).raise_for_status().text)
                         kk = r.get("key") or "id"
                         chg = [{"coll": coll, "doc_id": d[kk], "op": "upsert", "ts": float(d.get("_sync_ts") or 0), "doc": d} for d in r["docs"] if d.get(kk)]
-                        _stato["ricevuti"] += await _pull_files(cl, peer, h, chg) if is_file_coll(coll) else await apply_changes(chg)
+                        _stato["ricevuti"] += await _pull_files(cl, peer, h, chg, scarto) if is_file_coll(coll) else await apply_changes(chg, scarto)
                         skip += len(r["docs"])
                         if not r["has_more"]:
                             break
@@ -309,21 +332,21 @@ async def sync_once() -> dict:
             while True:
                 r = json_util.loads((await cl.get(f"{peer}/api/sync/changes", params={"since": s["pull_ts"]}, headers=h)).raise_for_status().text)
                 if r["changes"]:
-                    _stato["ricevuti"] += await apply_changes(r["changes"]) + await _pull_files(cl, peer, h, r["changes"])
+                    _stato["ricevuti"] += await apply_changes(r["changes"], scarto) + await _pull_files(cl, peer, h, r["changes"], scarto)
                     s["pull_ts"] = max(c["ts"] for c in r["changes"])
                     await _save_state(s)
                 if not r["has_more"]:
                     break
             # 3) push
             while True:
-                entries = await _entries(float(s.get("push_ts") or 0), exclude_origin="sync")
+                entries = await _da_inviare()
                 if not entries:
                     break
-                payload = await _with_docs(entries)
+                payload = [{**c, "ts": c["ts"] + scarto} for c in await _with_docs(entries)]  # ore sull'orologio del peer
                 r = (await cl.post(f"{peer}/api/sync/apply", content=json_util.dumps({"changes": payload}), headers={**h, "Content-Type": "application/json"})).raise_for_status().json()
-                _stato["inviati"] += int(r.get("applicate") or 0) + await _push_files(cl, peer, h, payload)
-                s["push_ts"] = max(e["ts"] for e in entries)
-                await _save_state(s)
+                _stato["inviati"] += int(r.get("applicate") or 0) + await _push_files(cl, peer, h, payload, scarto)
+                for e in entries:  # se nel frattempo è cambiato, resta da inviare
+                    await db["_sync_log"].update_one({"coll": e["coll"], "doc_id": e["doc_id"], "ts": e["ts"]}, {"$set": {"inviato": True}})
                 if len(entries) < PAGE:
                     break
         _stato["ultimo_ok"] = now_ts()
@@ -353,7 +376,7 @@ async def sync_loop():
 
 @router.get("/stato")
 async def stato():
-    pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "ts": {"$gt": float((await _state()).get("push_ts") or 0)}}) if _peer() else 0
+    pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}) if _peer() else 0
     return {**_stato, "peer": _peer(), "configurato": bool(_peer() and _token()), "token_presente": bool(_token()), "in_attesa_di_invio": pend}
 
 

@@ -36,6 +36,7 @@ export default function SyncCard() {
           <div><span className="text-muted-foreground">Ultima sync riuscita:</span> {quando(s.ultimo_ok)}</div>
           <div><span className="text-muted-foreground">In attesa di invio:</span> <b data-testid="sync-pendenti">{s.in_attesa_di_invio}</b> modifiche</div>
           <div><span className="text-muted-foreground">Inviate / ricevute:</span> {s.inviati} / {s.ricevuti}</div>
+          {Math.abs(s.scarto_orologio || 0) >= 60 && <div className="sm:col-span-2 text-amber-700 text-xs" data-testid="sync-scarto-orologio">L'orologio di questo computer è {s.scarto_orologio > 0 ? "indietro" : "avanti"} di {Math.round(Math.abs(s.scarto_orologio) / 60)} minuti rispetto all'altra installazione: la sincronizzazione lo compensa da sola, ma conviene correggere data e ora del computer.</div>}
           {s.ultimo_errore && <div className="sm:col-span-2 text-amber-700 text-xs" data-testid="sync-errore">Offline o peer non raggiungibile: {s.ultimo_errore}. Le modifiche restano in coda e partiranno al ritorno della connessione.</div>}
         </div>
       ) : (
