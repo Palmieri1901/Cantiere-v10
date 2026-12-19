@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, API } from "@/lib/api";
+import { ripristinaBackup, erroreRipristino } from "@/lib/ripristino";
 import { salvaBackupInCartella } from "@/lib/backupFolder";
 import { BackupProgress } from "@/components/BackupProgress";
 import { Card } from "@/components/ui/card";
@@ -79,15 +80,15 @@ export default function Home() {
   const doRestore = async () => {
     if (!restoreData) return;
     setRestoring(true);
+    const t = toast.loading("Ripristino in corso…");
     try {
-      const r = await api.post("/restore", restoreData);
-      const rst = r.data.restored;
+      const rst = await ripristinaBackup(restoreData, (f) => toast.loading(`Ripristino in corso: ${f}`, { id: t }));
       const parts = Object.entries(rst).filter(([, n]) => n).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`);
-      toast.success(`Ripristinati: ${parts.join(" · ") || "impostazioni"}`);
+      toast.success(`Ripristinati: ${parts.join(" · ") || "impostazioni"}`, { id: t });
       setRestoreData(null);
       load();
-    } catch {
-      toast.error("Errore durante il ripristino");
+    } catch (e) {
+      toast.error(`Errore durante il ripristino: ${erroreRipristino(e)}`, { id: t, duration: 15000 });
     } finally {
       setRestoring(false);
     }

@@ -1335,3 +1335,9 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Niente esclusioni: ora viaggiano anche cestino (con ripristino per codice), utenti completi, PIN, blocchi accessi, config/chiavi AI, passkey, backup_info. Restano locali solo i registri interni `_sync_*` e i segnaposto env_password_hash/env_pin_hash.
 - `_sync_ts` delle modifiche ricevute conserva l ora originale. Al primo avvio della nuova versione ogni postazione si riallinea tutta (`specchio_v3`: snapshot dal server + invio di tutti i propri dati, vince il più recente).
 - Testato con 3 installazioni (server, PC1 con orologio -1h, PC2): allineamento iniziale, creazioni/modifiche incrociate, cambio password su PC2 valido ovunque, config AI, eliminazione + cestino + ripristino da altra postazione, nessun doppione.
+
+## 2026-12-19 — Ripristino backup dal server
+- Causa probabile: invio unico con limite 30 s (axios) + file grande via internet/tunnel → «Errore durante il ripristino» generico.
+- Fix: `lib/ripristino.js` invia il file a pezzi da 4 MB (`POST /api/restore/pezzo`), poi `POST /api/restore/avvia` lavora in background e `GET /api/restore/stato` mostra la fase; errore reale mostrato nel messaggio (Home e Impostazioni).
+- Backup: esclusi `_sync_config`/`_sync_nodi` (non sovrascrive token del server); tutti gli archivi file GridFS (anche PDF condivisi) salvati come file e non più come collezioni; file rovinati saltati invece di troncare il backup (prima il JSON usciva illeggibile).
+- Testato su copia dei dati: backup valido, ripristino a pezzi completato, token conservato, file non valido → messaggio chiaro.

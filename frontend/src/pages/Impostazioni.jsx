@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { ripristinaBackup, erroreRipristino } from "@/lib/ripristino";
 import { POLICY, POLICY_MSG } from "@/lib/passwordPolicy";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -176,14 +177,14 @@ export default function Impostazioni() {
   const doRestore = async () => {
     if (!restoreData) return;
     setRestoring(true);
+    const t = toast.loading("Ripristino in corso…");
     try {
-      const r = await api.post("/restore", restoreData);
-      const rst = r.data.restored;
-      toast.success(`Ripristinati: ${rst.clienti} clienti, ${rst.lavori} lavori`);
+      const rst = await ripristinaBackup(restoreData, (f) => toast.loading(`Ripristino in corso: ${f}`, { id: t }));
+      toast.success(`Ripristinati: ${rst.clienti || 0} clienti, ${rst.lavori || 0} lavori`, { id: t });
       setRestoreData(null);
       load();
     } catch (e) {
-      toast.error("Errore durante il ripristino");
+      toast.error(`Errore durante il ripristino: ${erroreRipristino(e)}`, { id: t, duration: 15000 });
     } finally {
       setRestoring(false);
     }
