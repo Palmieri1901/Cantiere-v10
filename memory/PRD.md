@@ -1365,3 +1365,7 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - public/sw.js v4: rete prima, cache della pagina di partenza per apertura offline, API mai in cache.
 - InstallaApp.jsx: pulsante «Installa sul telefono» (prompt nativo Android, istruzioni Condividi → Aggiungi alla schermata Home su iPhone, avviso se non Safari) su accesso e home dipendente.
 - Test Chrome (CDP): nessun errore di installabilità, SW attivo, dominio lavori simulato ok, prompt nativo richiamato; iPhone simulato: istruzioni corrette.
+
+## 2026-12-19 — iPhone: app dalla Home già collegata
+- pwaApp.js: cookie geb_collega_app (Secure, SameSite=Strict, path dell app, 7 giorni) con chiave/indirizzo/nome scritto solo su iPhone in Safari quando il dipendente è collegato; alla prima apertura in modalità Home (standalone) LoginKey lo legge, lo cancella e usa la normale funzione Entra (verifica /me). Cancellato a ogni uscita o chiave non valida. iOS 17.2+ copia i cookie nell app della Home; iOS precedenti: chiave da inserire una volta. Android non usa il cookie.
+- Test simulati: Safari→Home entra senza chiave, cookie consumato, riapertura collegata, chiave falsa respinta, uscita cancella cookie, Android invariato.

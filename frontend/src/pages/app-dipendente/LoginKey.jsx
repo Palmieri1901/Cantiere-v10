@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { mobileStore, mobileApi } from "@/lib/mobileStore";
 import { QrScanner } from "@/components/QrScanner";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Sailboat, QrCode, KeyRound } from "lucide-react";
 import { InstallaApp } from "@/pages/app-dipendente/InstallaApp";
+import { leggiPassaggioIphone, cancellaPassaggioIphone } from "@/lib/pwaApp";
 
 export default function LoginKey({ onLogged }) {
   const [key, setKey] = useState("");
@@ -33,6 +34,12 @@ export default function LoginKey({ onLogged }) {
       if (d.t === "pm-key" && d.k) { setScan(false); entra(d.k, d.u); }
     } catch { /* non è il nostro QR */ }
   }, []);
+
+  // iPhone: prima apertura dall'icona della Home → si usa la chiave lasciata da Safari (stesso controllo di «Entra»)
+  useEffect(() => {
+    const p = leggiPassaggioIphone();
+    if (p?.k) { cancellaPassaggioIphone(); entra(p.k, p.u); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 max-w-md mx-auto" data-testid="mobile-login">

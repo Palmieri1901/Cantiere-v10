@@ -17,6 +17,7 @@ import DdtDestinazioneMobile from "@/pages/app-dipendente/DdtDestinazioneMobile"
 import { Lavagna } from "@/components/Lavagna";
 import AppLock from "@/components/AppLock";
 import { resetSblocco } from "@/lib/passkey";
+import { preparaPassaggioIphone, cancellaPassaggioIphone } from "@/lib/pwaApp";
 
 export default function AppDipendente() {
   const [logged, setLogged] = useState(!!mobileStore.getKey());
@@ -41,6 +42,9 @@ export default function AppDipendente() {
     return () => clearInterval(t);
   }, [logged]);
   useEffect(() => {
+    if (logged) preparaPassaggioIphone({ k: mobileStore.getKey(), u: mobileStore.getUrl(), n: mobileStore.getNome() });
+  }, [logged]);
+  useEffect(() => {
     if (view === "lavagna") { localStorage.setItem("geb_lavagna_vista", new Date().toISOString()); setNuoviLavagna(0); }
   }, [view]);
 
@@ -59,7 +63,7 @@ export default function AppDipendente() {
       mobileStore.setFunzioni(me.data.funzioni ?? null); setFunzioni(me.data.funzioni ?? null);
       if (!silent) toast.success(`Aggiornati ${c.data.length} clienti e ${ar.data.length} articoli`);
     } catch (e) {
-      if (e.response?.status === 401) { mobileStore.logout(); setLogged(false); toast.error("Chiave non più valida"); }
+      if (e.response?.status === 401) { mobileStore.logout(); cancellaPassaggioIphone(); setLogged(false); toast.error("Chiave non più valida"); }
       else if (!silent) toast.error("Impossibile aggiornare: sei offline?");
     }
   };
@@ -111,7 +115,7 @@ export default function AppDipendente() {
       ? `Hai ${pendenti} ${pendenti === 1 ? "lavoro non ancora inviato" : "lavori non ancora inviati"} al cantiere. Uscendo dovrai reinserire la chiave: i lavori restano salvati sul telefono. Vuoi uscire?`
       : "Vuoi uscire dall'app? Per rientrare dovrai reinserire la chiave.";
     if (!await confirmDialog(msg, { title: "Esci dall'app", okLabel: "Esci" })) return;
-    mobileStore.logout(); resetSblocco(); setLogged(false);
+    mobileStore.logout(); cancellaPassaggioIphone(); resetSblocco(); setLogged(false);
   };
 
   const sincronizza = async (selezionati) => {
@@ -131,7 +135,7 @@ export default function AppDipendente() {
   if (!logged) return <LoginKey onLogged={() => setLogged(true)} />;
 
   return (
-    <AppLock client={mobileApi()} base="/webauthn" onPassword={() => { mobileStore.logout(); resetSblocco(); setLogged(false); }} passwordLabel="Esci e reinserisci la chiave">
+    <AppLock client={mobileApi()} base="/webauthn" onPassword={() => { mobileStore.logout(); cancellaPassaggioIphone(); resetSblocco(); setLogged(false); }} passwordLabel="Esci e reinserisci la chiave">
     <div className="min-h-screen bg-background flex flex-col max-w-lg mx-auto" data-testid="app-dipendente">
       <header className="px-4 py-3 border-b border-border/60 bg-card flex items-center gap-3 sticky top-0 z-10">
         <div className="w-9 h-9 rounded-md bg-primary text-primary-foreground grid place-items-center"><Sailboat className="w-5 h-5" /></div>

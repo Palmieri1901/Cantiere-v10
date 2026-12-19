@@ -3,18 +3,20 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Download, Share, SquarePlus, MoreVertical, CheckCircle2 } from "lucide-react";
 import { apriPromptInstall, getPromptInstall, isIos, isIosSafari, isStandalone } from "@/lib/pwaApp";
+import { mobileStore } from "@/lib/mobileStore";
 
 const Passo = ({ n, children, testId }) => (
   <li className="flex gap-3 items-start" data-testid={testId}><span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs grid place-items-center shrink-0">{n}</span><span className="pt-0.5">{children}</span></li>
 );
 
-const IstruzioniIos = () => (
+const IstruzioniIos = ({ collegato }) => (
   <ol className="space-y-3 text-sm" data-testid="istruzioni-ios">
     {!isIosSafari() && <li className="text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2 text-xs" data-testid="ios-apri-safari">Se non vedi la voce, apri questa pagina con <b>Safari</b>.</li>}
+    {!collegato && <li className="text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2 text-xs" data-testid="ios-entra-prima">Consiglio: <b>entra prima con la tua chiave</b> qui in Safari, poi aggiungi l'icona: così l'app si apre già collegata.</li>}
     <Passo n={1} testId="ios-passo-1">Tocca <b>Condividi</b> <Share className="inline w-4 h-4 -mt-1 text-primary" /> (in basso, oppure in alto su iPad).</Passo>
     <Passo n={2} testId="ios-passo-2">Scorri e tocca <b>Aggiungi alla schermata Home</b> <SquarePlus className="inline w-4 h-4 -mt-1 text-primary" />.</Passo>
     <Passo n={3} testId="ios-passo-3">Tocca <b>Aggiungi</b> in alto a destra: l'icona <b>GEB Lavori</b> compare nella schermata Home.</Passo>
-    <li className="text-xs text-muted-foreground">Su iPhone l'app aggiunta ha una memoria separata da Safari: la prima volta che la apri dall'icona inserisci la chiave (o scansiona il QR) una sola volta, poi resta collegata.</li>
+    <li className="text-xs text-muted-foreground" data-testid="ios-nota-collegamento">Con iOS 17.2 o successivo l'app aggiunta si apre già collegata alla tua chiave (per 7 giorni dall'ultimo accesso in Safari). Con iOS più vecchi, alla prima apertura dall'icona inserisci la chiave una sola volta.</li>
   </ol>
 );
 
@@ -63,7 +65,7 @@ export function InstallaApp({ compatto = false }) {
             <DialogTitle>Installa GEB Lavori</DialogTitle>
             <DialogDescription>Aggiungi l'icona alla schermata principale per aprire l'app direttamente.</DialogDescription>
           </DialogHeader>
-          {isIos() ? <IstruzioniIos /> : <IstruzioniAndroid />}
+          {isIos() ? <IstruzioniIos collegato={!!mobileStore.getKey()} /> : <IstruzioniAndroid />}
           <Button variant="outline" onClick={() => setAperto(false)} data-testid="install-dialog-chiudi">Ho capito</Button>
         </DialogContent>
       </Dialog>

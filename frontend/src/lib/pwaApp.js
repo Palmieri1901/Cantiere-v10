@@ -10,6 +10,27 @@ export const isIosSafari = () => isIos() && !/crios|fxios|edgios|opios|gsa\//i.t
 export const isStandalone = () => window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
 export const getPromptInstall = () => promptInstall;
 
+// iPhone: l'app aggiunta alla Home non vede la memoria di Safari, ma da iOS 17.2 riceve una copia dei cookie.
+// Finché il dipendente è collegato in Safari si lascia un cookie (solo di questo sito) con la sua chiave: alla prima apertura dall'icona l'app entra da sola.
+const COOKIE = "geb_collega_app";
+const percorsoCookie = () => (isAppDipendentiHost() ? "/" : "/app-dipendente");
+
+export function preparaPassaggioIphone(dati) {
+  if (!isIos() || isStandalone() || !dati?.k) return;
+  const sicuro = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${COOKIE}=${encodeURIComponent(JSON.stringify(dati))}; Max-Age=${7 * 86400}; Path=${percorsoCookie()}; SameSite=Strict${sicuro}`;
+}
+
+export function leggiPassaggioIphone() {
+  if (!isStandalone()) return null;
+  const m = document.cookie.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`));
+  try { return m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch { return null; }
+}
+
+export function cancellaPassaggioIphone() {
+  document.cookie = `${COOKIE}=; Max-Age=0; Path=${percorsoCookie()}; SameSite=Strict`;
+}
+
 export async function apriPromptInstall() {
   const evt = promptInstall;
   if (!evt) return "non-disponibile";
