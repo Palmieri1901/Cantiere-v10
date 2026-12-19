@@ -1341,3 +1341,6 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Fix: `lib/ripristino.js` invia il file a pezzi da 4 MB (`POST /api/restore/pezzo`), poi `POST /api/restore/avvia` lavora in background e `GET /api/restore/stato` mostra la fase; errore reale mostrato nel messaggio (Home e Impostazioni).
 - Backup: esclusi `_sync_config`/`_sync_nodi` (non sovrascrive token del server); tutti gli archivi file GridFS (anche PDF condivisi) salvati come file e non più come collezioni; file rovinati saltati invece di troncare il backup (prima il JSON usciva illeggibile).
 - Testato su copia dei dati: backup valido, ripristino a pezzi completato, token conservato, file non valido → messaggio chiaro.
+
+## 2026-12-19 — Caddy dietro Cloudflare Tunnel
+- deploy/Caddyfile: blocchi `http://{$DOMAIN}` e `http://{$APP_DOMAIN}` (solo :80, nessun redirect HTTPS → niente loop 308; HTTPS lo fa Cloudflare). Resto invariato. Validato con caddy validate/adapt e prova locale: nessun 308.

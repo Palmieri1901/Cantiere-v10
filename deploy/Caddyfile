@@ -1,5 +1,5 @@
 # ===== Gestionale (solo amministratore) =====
-{$DOMAIN} {
+http://{$DOMAIN} {
 	encode gzip zstd
 
 	# L'app dipendenti vive su un host separato: qui viene solo reindirizzata
@@ -23,7 +23,7 @@
 }
 
 # ===== App dipendenti (host dedicato, nessun accesso al gestionale) =====
-{$APP_DOMAIN} {
+http://{$APP_DOMAIN} {
 	encode gzip zstd
 
 	# Solo le API mobile sono raggiungibili da questo host
