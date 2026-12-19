@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
 import App from "@/App";
+import { setupAppDipendentiPwa } from "@/lib/pwaApp";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,9 +16,7 @@ const queryClient = new QueryClient({
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 
-if ("serviceWorker" in navigator && (window.location.pathname.startsWith("/app-dipendente") || window.location.hostname.startsWith("lavori."))) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
-}
+setupAppDipendentiPwa();
 // Errori generici di script esterni (es. proxy/CDN) non devono bloccare l'app con l'overlay di sviluppo
 window.addEventListener("error", (e) => {
   if (e.message === "Script error." && !e.filename) { e.preventDefault(); e.stopImmediatePropagation(); }

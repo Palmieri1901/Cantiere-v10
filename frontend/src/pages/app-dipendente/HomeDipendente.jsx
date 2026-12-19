@@ -1,4 +1,5 @@
 import { mobileStore } from "@/lib/mobileStore";
+import { InstallaApp } from "@/pages/app-dipendente/InstallaApp";
 import { ClipboardPlus, Package, Send, ChevronRight, Wrench, Anchor, ClipboardList, BadgeEuro, CalendarDays, Truck } from "lucide-react";
 
 const saluto = () => { const h = new Date().getHours(); return h < 13 ? "Buongiorno" : h < 18 ? "Buon pomeriggio" : "Buonasera"; };
@@ -35,6 +36,7 @@ export default function HomeDipendente({ pendenti, nuoviLavagna = 0, onScegli })
           </button>
         ))}
       </div>
+      <InstallaApp compatto />
     </div>
   );
 }

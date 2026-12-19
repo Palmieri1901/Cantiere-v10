@@ -1357,3 +1357,11 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - SyncCard: esito ultimo giro, elenco elementi non sincronizzati con motivo.
 - QR dipendenti: GET/PUT /api/dipendenti/indirizzo-app (Impostazioni locali `_impostazioni_locali` > env APP_DIPENDENTI_URL > https://APP_DOMAIN), validazione schema+host; QR solo con URL valido, altrimenti errore. File: routers/dipendenti.py, pages/dipendenti/IndirizzoApp.jsx, DipendentiTab.jsx.
 - Test in backend/tests/sync/: completo 24/24, rifiuti 3/3, GridFS + interruzioni ok, 3 postazioni ok. QR letto con zxing: u=http://192.168.1.100:8080.
+
+## 2026-12-19 — Installazione app dipendenti (PWA) Android/iPhone
+- Manifest separati: public/manifest-lavori.json (lavori.gebnautica.it, start/scope "/") e public/manifest-app-dipendente.json (percorso /app-dipendente). Il gestionale mantiene il suo manifest.json invariato.
+- Icone PNG in public/app-icons (192, 512, maskable 192/512, apple-touch 180/167/152) generate da icon.svg.
+- src/lib/pwaApp.js: imposta manifest/icone/meta iOS solo nelle pagine dell app, cattura beforeinstallprompt subito all avvio, registra sw.js con scope dell app (rimuove vecchia registrazione su "/" del gestionale).
+- public/sw.js v4: rete prima, cache della pagina di partenza per apertura offline, API mai in cache.
+- InstallaApp.jsx: pulsante «Installa sul telefono» (prompt nativo Android, istruzioni Condividi → Aggiungi alla schermata Home su iPhone, avviso se non Safari) su accesso e home dipendente.
+- Test Chrome (CDP): nessun errore di installabilità, SW attivo, dominio lavori simulato ok, prompt nativo richiamato; iPhone simulato: istruzioni corrette.

@@ -1,22 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { mobileStore, mobileApi } from "@/lib/mobileStore";
 import { QrScanner } from "@/components/QrScanner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { Sailboat, QrCode, KeyRound, Download } from "lucide-react";
+import { Sailboat, QrCode, KeyRound } from "lucide-react";
+import { InstallaApp } from "@/pages/app-dipendente/InstallaApp";
 
 export default function LoginKey({ onLogged }) {
   const [key, setKey] = useState("");
   const [scan, setScan] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [installEvt, setInstallEvt] = useState(null);
-  useEffect(() => {
-    const h = (e) => { e.preventDefault(); setInstallEvt(e); };
-    window.addEventListener("beforeinstallprompt", h);
-    return () => window.removeEventListener("beforeinstallprompt", h);
-  }, []);
-  const standalone = window.matchMedia?.("(display-mode: standalone)").matches;
 
   const entra = async (k, url) => {
     setBusy(true);
@@ -56,16 +50,7 @@ export default function LoginKey({ onLogged }) {
           <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="PM-XXXX-XXXX-XXXX" className="text-center font-mono text-lg h-12 uppercase" data-testid="input-mobile-key" />
           <Button className="w-full h-12 bg-primary hover:bg-primary/90" disabled={!key || busy} onClick={() => entra(key)} data-testid="btn-mobile-entra"><KeyRound className="w-4 h-4 mr-2" /> Entra</Button>
           <Button variant="outline" className="w-full h-12" onClick={() => setScan(true)} data-testid="btn-mobile-scan-qr"><QrCode className="w-4 h-4 mr-2" /> Scansiona QR</Button>
-          {!standalone && (
-            <div className="mt-6 p-4 rounded-lg border border-dashed border-border bg-muted/30 text-xs text-muted-foreground space-y-2" data-testid="install-box">
-              <div className="font-semibold text-foreground flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Installa sul telefono</div>
-              {installEvt ? (
-                <Button size="sm" className="w-full bg-primary hover:bg-primary/90" onClick={async () => { installEvt.prompt(); await installEvt.userChoice; setInstallEvt(null); }} data-testid="btn-installa-app">Installa l'app</Button>
-              ) : (
-                <div>Android/Chrome: menu <b>⋮</b> → <b>Installa app</b> (o "Aggiungi a schermata Home").<br />iPhone/Safari: <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>.</div>
-              )}
-            </div>
-          )}
+          <InstallaApp />
         </div>
       )}
     </div>
