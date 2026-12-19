@@ -6,6 +6,7 @@ postazione anche le modifiche arrivate dalle altre. Regola: vince l'ultima modif
 Un solo token vale per tutte le postazioni.
 """
 import asyncio
+import hashlib
 import os
 import secrets
 import socket
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 import httpx
 from bson import ObjectId, json_util
 from fastapi import APIRouter, Body, Header, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 from pymongo.errors import DuplicateKeyError
 
@@ -129,17 +130,15 @@ async def get_file(coll: str, doc_id: str, x_sync_token: str = Header(default=""
     meta = await db[coll].find_one({"_id": ObjectId(doc_id)})
     if not meta:
         raise HTTPException(404, "File non trovato")
-    stream = await _bucket(coll).open_download_stream(ObjectId(doc_id))
-    info = {"filename": meta.get("filename") or "file", "metadata": meta.get("metadata") or {}, "_sync_ts": meta.get("_sync_ts") or 0}
-    return StreamingResponse(_iter(stream), media_type="application/octet-stream", headers={"X-Sync-File": json_util.dumps(info)})
+    data = await (await _bucket(coll).open_download_stream(ObjectId(doc_id))).read()
+    return Response(data, media_type="application/octet-stream", headers={"X-Sync-File": json_util.dumps(_info_file(meta, data, 0))})
 
 
-async def _iter(stream, size: int = 1024 * 1024):
-    while True:
-        chunk = await stream.read(size)
-        if not chunk:
-            break
-        yield chunk
+def _info_file(meta: dict, data: bytes, scarto: float) -> dict:
+    """Metadati che viaggiano con il file: stesso nome, metadati, data e impronta del contenuto."""
+    return {"filename": meta.get("filename") or "file", "metadata": meta.get("metadata") or {}, "uploadDate": meta.get("uploadDate"),
+            "_sync_ts": float(meta.get("_sync_ts") or 0) + scarto if meta.get("_sync_ts") else 0,
+            "length": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
 async def _segna(coll: str, did: str, op: str, ts: float, nodo: str):
@@ -148,18 +147,26 @@ async def _segna(coll: str, did: str, op: str, ts: float, nodo: str):
 
 
 async def store_file(coll: str, doc_id: str, data: bytes, info: dict, nodo: str = "") -> bool:
-    """Salva un file ricevuto dal peer con lo stesso id; vince il più recente."""
+    """Salva un file ricevuto con lo stesso ObjectId, nome e metadati; vince il più recente. Contenuto verificato."""
+    if "length" in info and len(data) != int(info["length"]):
+        raise ValueError(f"file {doc_id} incompleto ({len(data)} di {info['length']} byte)")
+    if info.get("sha256") and hashlib.sha256(data).hexdigest() != info["sha256"]:
+        raise ValueError(f"file {doc_id} arrivato rovinato (impronta diversa)")
     oid = ObjectId(doc_id)
     ts = float(info.get("_sync_ts") or 0)
     cur = await db[coll].find_one({"_id": oid}, {"_sync_ts": 1})
     if cur is not None:
-        if float(cur.get("_sync_ts") or 0) >= ts:
+        if info.get("solo_se_manca") or float(cur.get("_sync_ts") or 0) >= ts:
             return False
-        await _bucket(coll).delete(oid)
     tok = set_origin("sync")
     try:
+        if cur is not None:
+            await _bucket(coll).delete(oid)
+        # pezzi rimasti da un trasferimento interrotto (senza scheda file): bloccherebbero il nuovo salvataggio
+        await db[coll[: -len(".files")] + ".chunks"].delete_many({"files_id": oid})
         await _bucket(coll).upload_from_stream_with_id(oid, info.get("filename") or "file", data, metadata=info.get("metadata") or {})
-        await db[coll].update_one({"_id": oid}, {"$set": {"_sync_ts": ts}})
+        extra = {"uploadDate": info["uploadDate"]} if isinstance(info.get("uploadDate"), datetime) else {}
+        await db[coll].update_one({"_id": oid}, {"$set": {"_sync_ts": ts, **extra}})
         await _segna(coll, doc_id, "upsert", ts, nodo)
     finally:
         _origin_reset(tok)
@@ -201,6 +208,8 @@ async def apply_changes(changes: list, scarto: float = 0, nodo: str = "") -> int
             k = chiave(coll)
             cur = await db[coll].find_one({k: did}, {"_id": 0, "_sync_ts": 1})
             cur_ts = float((cur or {}).get("_sync_ts") or 0)
+            if c.get("solo_se_manca") and cur is not None:  # documento senza data di modifica: si aggiunge solo se manca
+                continue
             if c["op"] == "delete":
                 if cur is not None and cur_ts <= ts:
                     await db[coll].delete_one({k: did})
@@ -218,13 +227,13 @@ async def apply_changes(changes: list, scarto: float = 0, nodo: str = "") -> int
                 continue
             doc = {**(c.get("doc") or {}), "_sync_ts": ts}
             try:
-                await db[coll].replace_one({"id": did}, doc, upsert=True)
-            except DuplicateKeyError as e:  # stesso valore univoco (es. email utente) con id diverso: vince il documento in arrivo
+                await db[coll].replace_one({k: did}, doc, upsert=True)
+            except DuplicateKeyError as e:  # stesso valore univoco (es. email utente) con codice diverso: vince il documento in arrivo
                 kv = (getattr(e, "details", None) or {}).get("keyValue") or {}
                 if not kv:
                     raise
-                await db[coll].delete_many({**kv, "id": {"$ne": did}})
-                await db[coll].replace_one({"id": did}, doc, upsert=True)
+                await db[coll].delete_many({**kv, k: {"$ne": did}})
+                await db[coll].replace_one({k: did}, doc, upsert=True)
             await _segna(coll, did, "upsert", ts, nodo)
             n += 1
     finally:
@@ -264,20 +273,22 @@ async def _pull_files(cl, peer: str, h: dict, changes: list, scarto: float = 0) 
     return n
 
 
+async def _invia_file(cl, peer: str, h: dict, coll: str, oid: ObjectId, scarto: float, solo_se_manca: bool = False) -> int:
+    meta = await db[coll].find_one({"_id": oid})
+    if not meta:
+        return 0
+    data = await (await _bucket(coll).open_download_stream(oid)).read()
+    info = {**_info_file(meta, data, scarto), "solo_se_manca": solo_se_manca}
+    r = (await cl.put(f"{peer}/api/sync/file", params={"coll": coll, "doc_id": str(oid)}, content=data,
+                      headers={**h, "X-Sync-File": json_util.dumps(info), "Content-Type": "application/octet-stream"})).raise_for_status().json()
+    return int(bool(r.get("salvato")))
+
+
 async def _push_files(cl, peer: str, h: dict, payload: list, scarto: float = 0) -> int:
     n = 0
     for c in payload:
-        if not is_file_coll(c["coll"]) or c["op"] != "upsert":
-            continue
-        oid = ObjectId(c["doc_id"])
-        meta = await db[c["coll"]].find_one({"_id": oid})
-        if not meta:
-            continue
-        data = await (await _bucket(c["coll"]).open_download_stream(oid)).read()
-        info = {"filename": meta.get("filename") or "file", "metadata": meta.get("metadata") or {}, "_sync_ts": meta["_sync_ts"] + scarto if meta.get("_sync_ts") else c["ts"]}
-        r = (await cl.put(f"{peer}/api/sync/file", params={"coll": c["coll"], "doc_id": c["doc_id"]}, content=data,
-                          headers={**h, "X-Sync-File": json_util.dumps(info), "Content-Type": "application/octet-stream"})).raise_for_status().json()
-        n += int(bool(r.get("salvato")))
+        if is_file_coll(c["coll"]) and c["op"] == "upsert":
+            n += await _invia_file(cl, peer, h, c["coll"], ObjectId(c["doc_id"]), scarto)
     return n
 
 
@@ -310,19 +321,40 @@ async def _misura_scarto(cl, peer: str, h: dict) -> float:
     return float(r["server_ts"]) - (t0 + t1) / 2
 
 
+async def _mappa_remota(cl, peer: str, h: dict, coll: str) -> dict:
+    """Codice → ora di modifica di tutti i documenti/file di una collezione sul server."""
+    out, skip = {}, 0
+    while True:
+        r = json_util.loads((await cl.get(f"{peer}/api/sync/snapshot", params={"coll": coll, "skip": skip}, headers=h)).raise_for_status().text)
+        kk = r.get("key") or "id"
+        out.update({d[kk]: float(d.get("_sync_ts") or 0) for d in r["docs"] if d.get(kk)})
+        skip += len(r["docs"])
+        if not r["has_more"]:
+            return out
+
+
 async def _invia_tutto(cl, peer: str, h: dict, scarto: float) -> int:
-    """Invia al server tutti i dati di questa postazione (una volta, al collegamento): vince comunque il più recente."""
+    """Invia al server tutti i dati e tutti i file di questa postazione (al collegamento): vince comunque il più recente.
+    I documenti/file senza data di modifica (precedenti alla sincronizzazione) vengono aggiunti solo dove mancano."""
     n = 0
     for coll in await db.list_collection_names():
-        if coll in ESCLUSE or coll.startswith("system.") or coll.endswith(".chunks") or is_file_coll(coll):
+        if coll in ESCLUSE or coll.startswith("system.") or coll.endswith(".chunks"):
+            continue
+        if is_file_coll(coll):
+            remoti = await _mappa_remota(cl, peer, h, coll)
+            async for m in db[coll].find({}, {"_id": 1, "_sync_ts": 1}):
+                lts, rts = float(m.get("_sync_ts") or 0), remoti.get(str(m["_id"]))
+                if rts is None or (lts > 0 and rts < lts + scarto):
+                    n += await _invia_file(cl, peer, h, coll, m["_id"], scarto, solo_se_manca=lts == 0)
             continue
         k, skip = chiave(coll), 0
         while True:
             docs = await db[coll].find({k: {"$exists": True}}, {"_id": 0}).skip(skip).limit(PAGE).to_list(PAGE)
             if not docs:
                 break
-            payload = [{"coll": coll, "doc_id": d[k], "op": "upsert", "ts": float(d.get("_sync_ts") or 0) + scarto, "doc": filtra(coll, d[k], d)}
-                       for d in docs if d.get(k) and float(d.get("_sync_ts") or 0) > 0]
+            payload = [{"coll": coll, "doc_id": d[k], "op": "upsert", "ts": float(d.get("_sync_ts") or 0) + scarto, "doc": filtra(coll, d[k], d),
+                        **({"solo_se_manca": True} if not d.get("_sync_ts") else {})}
+                       for d in docs if d.get(k)]
             if payload:
                 r = (await cl.post(f"{peer}/api/sync/apply", content=json_util.dumps({"changes": payload}), headers={**h, "Content-Type": "application/json"})).raise_for_status().json()
                 n += int(r.get("applicate") or 0)
@@ -330,6 +362,17 @@ async def _invia_tutto(cl, peer: str, h: dict, scarto: float) -> int:
             if len(docs) < PAGE:
                 break
     return n
+
+
+async def _verifica_file(cl, peer: str, h: dict):
+    """L'allineamento è completo solo se ogni file di questa postazione esiste anche sul server."""
+    mancanti = 0
+    for coll in await db.list_collection_names():
+        if is_file_coll(coll):
+            remoti = await _mappa_remota(cl, peer, h, coll)
+            mancanti += sum([1 async for m in db[coll].find({}, {"_id": 1}) if str(m["_id"]) not in remoti])
+    if mancanti:
+        raise RuntimeError(f"allineamento file incompleto: {mancanti} file non ancora sul server, si riprova")
 
 
 async def sync_once() -> dict:
@@ -344,7 +387,7 @@ async def sync_once() -> dict:
             s = await _state()
             scarto = await _misura_scarto(cl, peer, h)
             _stato["scarto_orologio"] = round(scarto)
-            if not s.get("specchio_v3"):  # nuova versione a specchio: si riallinea tutto una volta
+            if not s.get("specchio_v4"):  # versione con file GridFS completi: si riallinea tutto una volta
                 s["pull_ts"] = None
             # 1) primo allineamento completo: prima tutto dal server, poi tutto il resto di questa postazione al server
             if s.get("pull_ts") is None:
@@ -363,7 +406,8 @@ async def sync_once() -> dict:
                             break
                 await db["_sync_log"].update_many({"origin": {"$ne": "sync"}}, {"$set": {"inviato": True}})
                 _stato["inviati"] = await _invia_tutto(cl, peer, h, scarto)
-                s["pull_ts"], s["specchio_v3"] = start, True
+                await _verifica_file(cl, peer, h)
+                s["pull_ts"], s["specchio_v3"], s["specchio_v4"] = start, True, True
                 await _save_state(s)
             # 2) pull incrementale
             while True:

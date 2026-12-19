@@ -13,7 +13,7 @@ from motor.motor_asyncio import AsyncIOMotorCollection
 # Solo i registri interni della sincronizzazione restano locali: tutti i dati vengono specchiati
 ESCLUSE = {"_sync_log", "_sync_state", "_sync_config", "_sync_nodi"}
 DOC_ESCLUSI: dict = {}
-CHIAVE = {"users": "email"}
+CHIAVE = {"users": "email", "share_pdf": "token", "pdf_condivisi": "token"}
 # Credenziali: tutto viaggia (solo hash, mai in chiaro) tranne i segnaposto del .env di ogni installazione
 LOCALI = {
     "users": {"env_password_hash"},

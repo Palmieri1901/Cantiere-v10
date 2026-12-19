@@ -1344,3 +1344,8 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 
 ## 2026-12-19 — Caddy dietro Cloudflare Tunnel
 - deploy/Caddyfile: blocchi `http://{$DOMAIN}` e `http://{$APP_DOMAIN}` (solo :80, nessun redirect HTTPS → niente loop 308; HTTPS lo fa Cloudflare). Resto invariato. Validato con caddy validate/adapt e prova locale: nessun 308.
+
+## 2026-12-19 — Sincronizzazione file GridFS (PDF, foto, allegati)
+- Problemi: (1) al primo allineamento il PC segnava tutte le sue modifiche come inviate e `_invia_tutto` saltava le collezioni .files → i file del PC non arrivavano mai al server; documenti/file senza `_sync_ts` (precedenti alla sync) mai inviati. (2) `share_pdf` e `pdf_condivisi` non hanno `id` (chiave `token`) → mai sincronizzati. (3) `apply_changes` scriveva sempre per `id`. (4) Trasferimento interrotto poteva lasciare chunk orfani che bloccano il nuovo upload.
+- Fix (`routers/sync.py`, `sync_log.py`): CHIAVE share_pdf/pdf_condivisi=token; `_invia_tutto` invia anche i file (confronta con `_mappa_remota` del server, invia mancanti o più recenti; quelli senza data con `solo_se_manca`); `_verifica_file` blocca il completamento se manca anche un file; flag `specchio_v4` forza un riallineamento completo; file con stesso ObjectId, nome, metadati, uploadDate; verifica lunghezza + SHA-256 in ricezione; pulizia chunk orfani del solo file in scrittura; `apply_changes` usa la chiave della collezione.
+- Test (DB di prova): 19 file/397 chunk + 5 file/9 chunk + 5 share_pdf PC→server con hash identici; server spento a metà (non segnato completo) e PC spento a metà → ripresa completa, 0 orfani, 0 doppioni; nuovo PDF PC→server e server→PC; eliminazione dal server propagata al PC; test 3 installazioni ripassato.
