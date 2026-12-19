@@ -22,7 +22,7 @@ from database import db
 router = APIRouter()
 
 BACKUP_VERSION = 3
-EXCLUDED = {"users", "password_reset_tokens", "_sync_log", "_sync_state", "_sync_config", "_sync_nodi"}
+EXCLUDED = {"users", "password_reset_tokens", "_sync_log", "_sync_state", "_sync_config", "_sync_nodi", "_sync_problemi", "_impostazioni_locali"}
 GRIDFS_BUCKETS = {"gommoni_omologazioni": "PDF omologazione gommoni"}
 
 SETTORI: Dict[str, List[str]] = {

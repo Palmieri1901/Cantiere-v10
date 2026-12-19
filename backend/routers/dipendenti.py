@@ -1,10 +1,13 @@
 """Dipendenti (chiavi API per l'app mobile) + coda lavori da approvare."""
 import hashlib
+import os
 import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel
 
 from database import db
@@ -13,6 +16,50 @@ from models import LavoroCreate
 from routers.lavori import create_lavoro
 
 router = APIRouter()
+
+
+def url_valido(u: str) -> Optional[str]:
+    """'http(s)://host[:porta]' normalizzato, None se manca schema o host (es. 'http://:8080')."""
+    try:
+        p = urlsplit((u or "").strip())
+        porta = p.port
+    except ValueError:
+        return None
+    if p.scheme not in ("http", "https") or not p.hostname or p.path not in ("", "/") or p.query:
+        return None
+    host = f"[{p.hostname}]" if ":" in p.hostname else p.hostname
+    return f"{p.scheme}://{host}{f':{porta}' if porta else ''}"
+
+
+def _link_app(url: str) -> str:
+    host = urlsplit(url).hostname or ""
+    dominio = (os.environ.get("APP_DOMAIN") or "").strip().lower()
+    return url if host.startswith("lavori.") or (dominio and host == dominio) else f"{url}/app-dipendente"
+
+
+# Indirizzo con cui i telefoni raggiungono QUESTA installazione: è diverso su ogni postazione, quindi non viaggia con la sincronizzazione
+@router.get("/dipendenti/indirizzo-app")
+async def get_indirizzo_app():
+    doc = await db["_impostazioni_locali"].find_one({"id": "app_dipendenti"}, {"_id": 0}) or {}
+    dominio = (os.environ.get("APP_DOMAIN") or "").strip()
+    fonti = (("Impostazioni", doc.get("url")), ("variabile APP_DIPENDENTI_URL", os.environ.get("APP_DIPENDENTI_URL")),
+             ("variabile APP_DOMAIN", f"https://{dominio}" if dominio else ""))
+    for origine, val in fonti:
+        if not (val or "").strip():
+            continue
+        url = url_valido(val)
+        if not url:
+            return {"url": None, "origine": origine, "errore": f"L'indirizzo dell'app dipendenti ({origine}) non è valido: «{val}». Inserisci un indirizzo completo, es. http://192.168.1.100:8080"}
+        return {"url": url, "link_app": _link_app(url), "origine": origine, "errore": ""}
+    return {"url": None, "origine": "", "errore": "Indirizzo dell'app dipendenti non configurato: inseriscilo qui sotto (es. http://192.168.1.100:8080) per generare il QR."}
+
+
+@router.put("/dipendenti/indirizzo-app")
+async def put_indirizzo_app(url: str = Body("", embed=True)):
+    if url.strip() and not url_valido(url):
+        raise HTTPException(400, "Indirizzo non valido: serve http:// o https:// seguito da nome o IP del server, es. http://192.168.1.100:8080")
+    await db["_impostazioni_locali"].update_one({"id": "app_dipendenti"}, {"$set": {"url": url_valido(url) or ""}}, upsert=True)
+    return await get_indirizzo_app()
 
 
 def hash_key(key: str) -> str:

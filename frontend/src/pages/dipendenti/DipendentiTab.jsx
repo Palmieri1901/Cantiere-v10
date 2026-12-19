@@ -8,13 +8,12 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { appDipendentiUrl } from "@/lib/appHost";
-import { Plus, KeyRound, Trash2, Power, Copy, ExternalLink, SlidersHorizontal } from "lucide-react";
+import { Plus, KeyRound, Trash2, Power, Copy, SlidersHorizontal, AlertTriangle } from "lucide-react";
 import { FunzioniDialog, FUNZIONI_APP } from "@/pages/dipendenti/FunzioniDialog";
-
-const APP_URL = appDipendentiUrl();
+import { IndirizzoAppCard, useIndirizzoApp } from "@/pages/dipendenti/IndirizzoApp";
 
 export default function DipendentiTab() {
+  const [ind, setInd] = useIndirizzoApp();
   const [list, setList] = useState([]);
   const [nome, setNome] = useState("");
   const [chiave, setChiave] = useState(null); // {nome, chiave}
@@ -48,10 +47,8 @@ export default function DipendentiTab() {
           <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome e cognome" onKeyDown={(e) => e.key === "Enter" && add()} data-testid="input-dip-nome" />
           <Button onClick={add} className="bg-primary hover:bg-primary/90" data-testid="btn-add-dipendente"><Plus className="w-4 h-4 mr-1" /> Aggiungi</Button>
         </div>
-        <p className="text-xs text-muted-foreground mt-3">
-          Ogni dipendente riceve una chiave personale: la inserisce (o scansiona il QR) nell'app all'indirizzo{" "}
-          <a href={APP_URL} target="_blank" rel="noreferrer" className="text-primary underline inline-flex items-center gap-1" data-testid="link-app-dipendente">{APP_URL} <ExternalLink className="w-3 h-3" /></a>
-        </p>
+        <p className="text-xs text-muted-foreground mt-3 mb-3">Ogni dipendente riceve una chiave personale: la inserisce (o scansiona il QR) nell'app.</p>
+        <IndirizzoAppCard ind={ind} onChange={setInd} />
       </Card>
 
       {list.length === 0 ? (
@@ -89,9 +86,13 @@ export default function DipendentiTab() {
           </DialogHeader>
           {chiave && (
             <div className="flex flex-col items-center gap-4 py-2">
-              <div className="p-3 bg-white rounded-md border">
-                <QRCodeSVG value={JSON.stringify({ t: "pm-key", u: process.env.REACT_APP_APP_DIPENDENTI_HOST ? `https://${process.env.REACT_APP_APP_DIPENDENTI_HOST}` : process.env.REACT_APP_BACKEND_URL, k: chiave.chiave, n: chiave.nome })} size={200} />
-              </div>
+              {ind?.url ? (
+                <div className="p-3 bg-white rounded-md border" data-testid="chiave-qr" data-qr-url={ind.url}>
+                  <QRCodeSVG value={JSON.stringify({ t: "pm-key", u: ind.url, k: chiave.chiave, n: chiave.nome })} size={200} />
+                </div>
+              ) : (
+                <div className="flex gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-3" data-testid="chiave-qr-errore"><AlertTriangle className="w-4 h-4 shrink-0" />QR non generato: {ind?.errore || "indirizzo dell'app non configurato"} Il dipendente può comunque digitare il codice qui sotto.</div>
+              )}
               <div className="font-mono text-xl tracking-wider font-semibold" data-testid="chiave-testo">{chiave.chiave}</div>
               <Button variant="outline" size="sm" onClick={() => { navigator.clipboard?.writeText(chiave.chiave); toast.success("Chiave copiata"); }} data-testid="btn-copia-chiave"><Copy className="w-3.5 h-3.5 mr-1" /> Copia</Button>
             </div>

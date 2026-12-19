@@ -7,6 +7,20 @@ import { RefreshCw, Cloud, CloudOff, Loader2 } from "lucide-react";
 import SyncConfig from "./SyncConfig";
 
 const quando = (ts) => (ts ? new Date(ts * 1000).toLocaleString("it-IT") : "mai");
+const ESITI = { ok: "tutto allineato", avvisi: "tutto allineato, tranne i file illeggibili elencati sotto", incompleto: "non completo, si riprova da solo", errore: "interrotto (rete o server), si riprova da solo" };
+
+// Elementi che non è stato possibile sincronizzare, con il motivo (restano finché non vanno a buon fine)
+const ProblemiSync = ({ problemi, totale }) => (
+  <div className="sm:col-span-2 mt-2 border border-amber-200 bg-amber-50 rounded-md p-2 text-xs" data-testid="sync-problemi">
+    <div className="font-medium text-amber-900 mb-1">{totale} elementi non sincronizzati</div>
+    {problemi.map((p) => (
+      <div key={`${p.direzione}-${p.coll}-${p.doc_id}`} className="py-0.5 break-words" data-testid={`sync-problema-${p.doc_id}`}>
+        <span className="font-mono">{p.coll.replace(/\.files$/, " (file)")} · {p.doc_id}</span> — {p.direzione === "invio" ? "invio al server" : "ricezione dal server"}: {p.motivo}
+        {p.illeggibile && <span className="text-amber-800"> (va ricaricato: finché è rovinato non si può copiare)</span>}
+      </div>
+    ))}
+  </div>
+);
 
 // Stato della sincronizzazione tra questa installazione e il peer (PC locale ↔ online)
 export default function SyncCard() {
@@ -16,11 +30,18 @@ export default function SyncCard() {
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, []);
   const ora = async () => {
     setBusy(true);
-    try { const r = await api.post("/sync/ora"); setS((p) => ({ ...p, ...r.data })); toast[r.data.ultimo_errore ? "error" : "success"](r.data.ultimo_errore ? `Sync non riuscita: ${r.data.ultimo_errore}` : "Sincronizzazione completata"); load(); }
+    try {
+      const r = await api.post("/sync/ora"); setS((p) => ({ ...p, ...r.data }));
+      const e = r.data.esito;
+      if (e === "errore") toast.error(`Sincronizzazione interrotta: ${r.data.ultimo_errore}`);
+      else if (e === "incompleto") toast.warning(`Sincronizzazione non completa: ${r.data.ultimo_errore}`);
+      else toast.success(e === "avvisi" ? "Sincronizzazione completata (con file illeggibili segnalati)" : "Sincronizzazione completata");
+      load();
+    }
     catch (e) { toast.error(e.response?.data?.detail || "Errore"); } finally { setBusy(false); }
   };
   if (!s) return null;
-  const online = !s.ultimo_errore && s.ultimo_ok;
+  const online = s.esito !== "errore" && s.esito !== "incompleto" && s.ultimo_ok;
   return (
     <Card className="p-5 space-y-3" data-testid="sync-card">
       <div className="flex items-center justify-between gap-3">
@@ -33,11 +54,13 @@ export default function SyncCard() {
       {s.peer ? (
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm" data-testid="sync-dettagli">
           <div><span className="text-muted-foreground">Collegata al server:</span> <span className="font-mono text-xs break-all">{s.peer}</span></div>
-          <div><span className="text-muted-foreground">Ultima sync riuscita:</span> {quando(s.ultimo_ok)}</div>
+          <div><span className="text-muted-foreground">Ultima sync riuscita:</span> <span data-testid="sync-ultimo-ok">{quando(s.ultimo_ok)}</span></div>
           <div><span className="text-muted-foreground">In attesa di invio:</span> <b data-testid="sync-pendenti">{s.in_attesa_di_invio}</b> modifiche</div>
-          <div><span className="text-muted-foreground">Inviate / ricevute:</span> {s.inviati} / {s.ricevuti}</div>
+          <div><span className="text-muted-foreground">Ultimo giro — inviati / ricevuti:</span> <span data-testid="sync-contatori">{s.inviati} / {s.ricevuti}</span></div>
+          {s.ultimo_ciclo && <div className="sm:col-span-2 text-xs text-muted-foreground" data-testid="sync-esito">Ultimo giro {quando(s.ultimo_ciclo)}: {ESITI[s.esito] || s.esito}</div>}
           {Math.abs(s.scarto_orologio || 0) >= 60 && <div className="sm:col-span-2 text-amber-700 text-xs" data-testid="sync-scarto-orologio">L'orologio di questo computer è {s.scarto_orologio > 0 ? "indietro" : "avanti"} di {Math.round(Math.abs(s.scarto_orologio) / 60)} minuti rispetto al server: la sincronizzazione lo compensa da sola, ma conviene correggere data e ora del computer.</div>}
-          {s.ultimo_errore && <div className="sm:col-span-2 text-amber-700 text-xs" data-testid="sync-errore">Offline o server non raggiungibile: {s.ultimo_errore}. Le modifiche restano in coda e partiranno al ritorno della connessione.</div>}
+          {s.ultimo_errore && <div className="sm:col-span-2 text-amber-700 text-xs" data-testid="sync-errore">{s.esito === "incompleto" ? s.ultimo_errore : `Offline o server non raggiungibile: ${s.ultimo_errore}. Le modifiche restano in coda e partiranno al ritorno della connessione.`}</div>}
+          {s.problemi_totale > 0 && <ProblemiSync problemi={s.problemi} totale={s.problemi_totale} />}
         </div>
       ) : (
         <div className="text-sm text-muted-foreground space-y-2" data-testid="sync-non-configurato">

@@ -56,7 +56,8 @@ async def errore(tipo: str, messaggio: str):
 
 
 async def ok(*tipi: str):
-    await db.app_settings.update_one({"id": DOC}, {"$unset": {t: "" for t in tipi}}, upsert=True)
+    # scrive solo se c'è davvero un contatore da azzerare (niente modifiche inutili da sincronizzare a ogni accesso)
+    await db.app_settings.update_one({"id": DOC, "$or": [{t: {"$exists": True}} for t in tipi]}, {"$unset": {t: "" for t in tipi}})
 
 
 async def sblocca_tutto():

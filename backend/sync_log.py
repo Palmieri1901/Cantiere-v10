@@ -11,7 +11,7 @@ import uuid
 from motor.motor_asyncio import AsyncIOMotorCollection
 
 # Solo i registri interni della sincronizzazione restano locali: tutti i dati vengono specchiati
-ESCLUSE = {"_sync_log", "_sync_state", "_sync_config", "_sync_nodi"}
+ESCLUSE = {"_sync_log", "_sync_state", "_sync_config", "_sync_nodi", "_sync_problemi", "_impostazioni_locali"}
 DOC_ESCLUSI: dict = {}
 CHIAVE = {"users": "email", "share_pdf": "token", "pdf_condivisi": "token"}
 # Credenziali: tutto viaggia (solo hash, mai in chiaro) tranne i segnaposto del .env di ogni installazione
@@ -202,6 +202,8 @@ def install():
                 return await orig(self, flt, update, *a, **k)
             await _al_cestino(self, flt, multi, "prima")
             r = await orig(self, flt, _with_ts(update, ts), *a, **k)
+            if getattr(r, "matched_count", 1) == 0 and getattr(r, "upserted_id", None) is None:
+                return r  # nessun documento toccato: niente da sincronizzare
             await _nuovi_al_cestino(self, [getattr(r, "upserted_id", None)])
             ids = await _resolve_ids(self, flt, multi)
             if not ids and k.get("upsert") and isinstance(flt, dict) and isinstance(flt.get("id"), str):

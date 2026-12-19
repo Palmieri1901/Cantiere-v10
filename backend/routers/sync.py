@@ -26,7 +26,8 @@ from sync_log import DOC_ESCLUSI, ESCLUSE, campi_locali, chiave, doc_escluso, fi
 router = APIRouter(prefix="/sync")  # stato/ora: protetti dal login del gestionale
 peer_router = APIRouter(prefix="/api/sync")  # endpoint tra installazioni: protetti dal solo SYNC_TOKEN
 PAGE = 500
-_stato = {"in_corso": False, "ultimo_ok": None, "ultimo_errore": "", "ultimo_tentativo": None, "inviati": 0, "ricevuti": 0, "scarto_orologio": 0}
+_stato = {"in_corso": False, "ultimo_ok": None, "ultimo_ciclo": None, "esito": "", "ultimo_errore": "", "ultimo_tentativo": None, "inviati": 0, "ricevuti": 0, "scarto_orologio": 0}
+_ciclo: dict = {"problemi": [], "incompleto": ""}  # elementi non sincronizzati nel giro in corso
 
 
 _cfg = {"token": "", "peer": "", "nodo": ""}  # impostati dall'app (Impostazioni); prevalgono su .env. nodo = codice di questa postazione
@@ -64,9 +65,9 @@ async def _entries(since: float, nodo: str):
     return await db["_sync_log"].find(q, {"_id": 0}).sort("seq", 1).limit(PAGE).to_list(PAGE)
 
 
-async def _da_inviare() -> list:
-    """Modifiche locali non ancora inviate (indipendente dall'orologio)."""
-    return await db["_sync_log"].find({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}, {"_id": 0}).sort("ts", 1).limit(PAGE).to_list(PAGE)
+async def _da_inviare(saltati: int = 0) -> list:
+    """Modifiche locali non ancora inviate (indipendente dall'orologio); `saltati` = rimaste in coda in questo giro."""
+    return await db["_sync_log"].find({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}, {"_id": 0}).sort("ts", 1).skip(saltati).limit(PAGE).to_list(PAGE)
 
 
 def _bucket(coll: str) -> AsyncIOMotorGridFSBucket:
@@ -127,11 +128,50 @@ async def get_file(coll: str, doc_id: str, x_sync_token: str = Header(default=""
     _check(x_sync_token)
     if not is_file_coll(coll):
         raise HTTPException(400, "Non è una collezione di file")
-    meta = await db[coll].find_one({"_id": ObjectId(doc_id)})
-    if not meta:
+    try:
+        letto = await _leggi_file(coll, ObjectId(doc_id))
+    except Illeggibile as e:  # 422 = file rovinato qui: la postazione lo segnala e prosegue con gli altri
+        raise HTTPException(422, f"file illeggibile sull'installazione di origine: {e}")
+    if not letto:
         raise HTTPException(404, "File non trovato")
-    data = await (await _bucket(coll).open_download_stream(ObjectId(doc_id))).read()
+    meta, data = letto
     return Response(data, media_type="application/octet-stream", headers={"X-Sync-File": json_util.dumps(_info_file(meta, data, 0))})
+
+
+@peer_router.get("/doc")
+async def get_doc(coll: str, doc_id: str, x_sync_token: str = Header(default="")):
+    """Un singolo documento con la sua ora di modifica (per riprovare un documento non ricevuto)."""
+    _check(x_sync_token)
+    if coll in ESCLUSE or is_file_coll(coll):
+        raise HTTPException(400, "Collezione non valida")
+    d = await db[coll].find_one({chiave(coll): doc_id}, {"_id": 0})
+    item = {"coll": coll, "doc_id": doc_id, "op": "delete" if d is None else "upsert", "ts": float((d or {}).get("_sync_ts") or 0)}
+    if d is not None:
+        item["doc"] = filtra(coll, doc_id, d)
+    return _bson(item)
+
+
+class Illeggibile(Exception):
+    """File danneggiato dove si trova (es. pezzi mancanti): non si può trasferire finché non viene ricaricato."""
+
+
+async def _leggi_file(coll: str, oid: ObjectId):
+    """(metadati, contenuto) di un file GridFS, None se non esiste; Illeggibile se danneggiato. Non modifica nulla."""
+    meta = await db[coll].find_one({"_id": oid})
+    if not meta:
+        return None
+    lunghezza, pezzo = int(meta.get("length") or 0), int(meta.get("chunkSize") or 261120)
+    attesi = -(-lunghezza // pezzo) if lunghezza else 0
+    presenti = await db[coll[: -len(".files")] + ".chunks"].count_documents({"files_id": oid})
+    if presenti < attesi:
+        raise Illeggibile(f"mancano {attesi - presenti} pezzi su {attesi}")
+    try:
+        data = await (await _bucket(coll).open_download_stream(oid)).read()
+    except Exception as e:  # CorruptGridFile, NoFile...
+        raise Illeggibile(f"{type(e).__name__}: {e}")
+    if len(data) != lunghezza:
+        raise Illeggibile(f"contenuto di {len(data)} byte invece di {lunghezza}")
+    return meta, data
 
 
 def _info_file(meta: dict, data: bytes, scarto: float) -> dict:
@@ -179,7 +219,10 @@ async def put_file(request: Request, coll: str, doc_id: str, x_sync_token: str =
     if not is_file_coll(coll):
         raise HTTPException(400, "Non è una collezione di file")
     info = json_util.loads(request.headers.get("X-Sync-File") or "{}")
-    return {"salvato": await store_file(coll, doc_id, await request.body(), info, x_sync_nodo)}
+    try:
+        return {"salvato": await store_file(coll, doc_id, await request.body(), info, x_sync_nodo)}
+    except ValueError as e:  # arrivato incompleto o con impronta diversa: chi invia riprova
+        raise HTTPException(422, str(e))
 
 
 def _bson(data) -> Response:
@@ -187,58 +230,68 @@ def _bson(data) -> Response:
     return Response(json_util.dumps(data), media_type="application/json")
 
 
-async def apply_changes(changes: list, scarto: float = 0, nodo: str = "") -> int:
+async def apply_changes(changes: list, scarto: float = 0, nodo: str = "", errori: list | None = None) -> int:
     """Applica modifiche ricevute con regola 'ultima modifica vince'. Ritorna quante applicate.
-    `scarto`: di quanto l'orologio del peer è avanti rispetto al nostro (riporta le ore sul nostro orologio)."""
+    `scarto`: di quanto l'orologio del peer è avanti rispetto al nostro. Un documento che non si salva
+    finisce in `errori` e non ferma gli altri."""
     tok = set_origin("sync")
     n = 0
     try:
         for c in changes:
-            coll, did, ts = c["coll"], c["doc_id"], float(c.get("ts") or 0) - scarto
-            if coll in ESCLUSE or not did or doc_escluso(coll, did):
-                continue
-            if is_file_coll(coll):  # i contenuti viaggiano via /file; qui solo le cancellazioni
-                if c["op"] == "delete":
-                    cur = await db[coll].find_one({"_id": ObjectId(did)}, {"_sync_ts": 1})
-                    if cur is not None and float(cur.get("_sync_ts") or 0) <= ts:
-                        await _bucket(coll).delete(ObjectId(did))
-                        await _segna(coll, did, "delete", ts, nodo)
-                        n += 1
-                continue
-            k = chiave(coll)
-            cur = await db[coll].find_one({k: did}, {"_id": 0, "_sync_ts": 1})
-            cur_ts = float((cur or {}).get("_sync_ts") or 0)
-            if c.get("solo_se_manca") and cur is not None:  # documento senza data di modifica: si aggiunge solo se manca
-                continue
-            if c["op"] == "delete":
-                if cur is not None and cur_ts <= ts:
-                    await db[coll].delete_one({k: did})
-                    await _segna(coll, did, "delete", ts, nodo)
-                    n += 1
-                continue
-            locali = campi_locali(coll, did)
-            if locali:  # credenziali: si aggiornano i campi, restano i segnaposto env_* di questa installazione
-                if cur is None or cur_ts < ts:
-                    await _applica_credenziali(coll, did, c.get("doc") or {}, locali, ts)
-                    await _segna(coll, did, "upsert", ts, nodo)
-                    n += 1
-                continue
-            if cur is not None and cur_ts >= ts:
-                continue
-            doc = {**(c.get("doc") or {}), "_sync_ts": ts}
             try:
-                await db[coll].replace_one({k: did}, doc, upsert=True)
-            except DuplicateKeyError as e:  # stesso valore univoco (es. email utente) con codice diverso: vince il documento in arrivo
-                kv = (getattr(e, "details", None) or {}).get("keyValue") or {}
-                if not kv:
-                    raise
-                await db[coll].delete_many({**kv, k: {"$ne": did}})
-                await db[coll].replace_one({k: did}, doc, upsert=True)
-            await _segna(coll, did, "upsert", ts, nodo)
-            n += 1
+                n += await _applica_una(c, scarto, nodo)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("sync: %s/%s non applicato: %s", c.get("coll"), c.get("doc_id"), e)
+                if errori is not None:
+                    errori.append({"coll": c.get("coll"), "doc_id": c.get("doc_id"), "motivo": f"{type(e).__name__}: {str(e)[:200]}"})
     finally:
         _origin_reset(tok)
     return n
+
+
+async def _applica_una(c: dict, scarto: float, nodo: str) -> int:
+    coll, did, ts = c["coll"], c["doc_id"], float(c.get("ts") or 0) - scarto
+    if coll in ESCLUSE or not did or doc_escluso(coll, did):
+        return 0
+    if is_file_coll(coll):  # i contenuti viaggiano via /file; qui solo le cancellazioni
+        if c["op"] == "delete":
+            cur = await db[coll].find_one({"_id": ObjectId(did)}, {"_sync_ts": 1})
+            if cur is not None and float(cur.get("_sync_ts") or 0) <= ts:
+                await _bucket(coll).delete(ObjectId(did))
+                await _segna(coll, did, "delete", ts, nodo)
+                return 1
+        return 0
+    k = chiave(coll)
+    cur = await db[coll].find_one({k: did}, {"_id": 0, "_sync_ts": 1})
+    cur_ts = float((cur or {}).get("_sync_ts") or 0)
+    if c.get("solo_se_manca") and cur is not None:  # documento senza data di modifica: si aggiunge solo se manca
+        return 0
+    if c["op"] == "delete":
+        if cur is not None and cur_ts <= ts:
+            await db[coll].delete_one({k: did})
+            await _segna(coll, did, "delete", ts, nodo)
+            return 1
+        return 0
+    locali = campi_locali(coll, did)
+    if locali:  # credenziali: si aggiornano i campi, restano i segnaposto env_* di questa installazione
+        if cur is None or cur_ts < ts:
+            await _applica_credenziali(coll, did, c.get("doc") or {}, locali, ts)
+            await _segna(coll, did, "upsert", ts, nodo)
+            return 1
+        return 0
+    if cur is not None and cur_ts >= ts:
+        return 0
+    doc = {**(c.get("doc") or {}), "_sync_ts": ts}
+    try:
+        await db[coll].replace_one({k: did}, doc, upsert=True)
+    except DuplicateKeyError as e:  # stesso valore univoco (es. email utente) con codice diverso: vince il documento in arrivo
+        kv = (getattr(e, "details", None) or {}).get("keyValue") or {}
+        if not kv:
+            raise
+        await db[coll].delete_many({**kv, k: {"$ne": did}})
+        await db[coll].replace_one({k: did}, doc, upsert=True)
+    await _segna(coll, did, "upsert", ts, nodo)
+    return 1
 
 
 async def _applica_credenziali(coll: str, did: str, doc: dict, locali: set, ts: float):
@@ -256,40 +309,114 @@ async def _applica_credenziali(coll: str, did: str, doc: dict, locali: set, ts: 
     logger.info(f"sync: credenziali aggiornate dall'altra installazione ({coll}/{did})")
 
 
+TEMPORANEI = {408, 425, 429, 500, 502, 503, 504}
+
+
+async def _rete(fn, *a, **kw):
+    """Chiamata al server con 3 tentativi sugli errori temporanei (rete assente, timeout, server occupato)."""
+    for i in range(3):
+        try:
+            r = await fn(*a, **kw)
+        except httpx.TransportError:
+            if i == 2:
+                raise
+        else:
+            if r.status_code not in TEMPORANEI or i == 2:
+                return r
+        await asyncio.sleep(1 + 2 * i)
+
+
+def _temporaneo(r) -> bool:
+    return r.status_code in TEMPORANEI and r.status_code != 500
+
+
+async def _problema(coll: str, did: str, direzione: str, motivo: str, illeggibile: bool):
+    """Registra un elemento non sincronizzato (resta visibile in Impostazioni finché non va a buon fine)."""
+    _ciclo["problemi"].append({"coll": coll, "doc_id": did, "illeggibile": illeggibile})
+    n = now_ts()
+    await db["_sync_problemi"].update_one({"coll": coll, "doc_id": did, "direzione": direzione},
+                                          {"$set": {"motivo": motivo[:300], "illeggibile": illeggibile, "ultimo": n}, "$setOnInsert": {"primo": n}, "$inc": {"tentativi": 1}}, upsert=True)
+    logger.warning("sync: %s %s/%s non sincronizzato: %s", direzione, coll, did, motivo)
+
+
+async def _risolto(coll: str, did: str, direzione: str):
+    await db["_sync_problemi"].delete_one({"coll": coll, "doc_id": did, "direzione": direzione})
+
+
+async def _scarica_file(cl, peer: str, h: dict, coll: str, did: str, scarto: float) -> int:
+    """Scarica un file dal server; un file rovinato o rifiutato viene segnalato senza fermare gli altri."""
+    for tentativo in range(2):
+        r = await _rete(cl.get, f"{peer}/api/sync/file", params={"coll": coll, "doc_id": did}, headers=h)
+        if _temporaneo(r):
+            r.raise_for_status()  # rete/server non disponibili: si ferma il giro e si riprova dopo
+        if r.status_code == 404:
+            await _risolto(coll, did, "ricezione")
+            return 0
+        if r.status_code != 200:
+            await _problema(coll, did, "ricezione", f"il server ha risposto {r.status_code}: {r.text[:200]}", r.status_code == 422)
+            return 0
+        info = json_util.loads(r.headers.get("X-Sync-File") or "{}")
+        info["_sync_ts"] = float(info.get("_sync_ts") or 0) - scarto
+        try:
+            salvato = await store_file(coll, did, r.content, info)
+        except ValueError as e:  # arrivato incompleto: si riscarica una volta
+            if tentativo == 0:
+                continue
+            await _problema(coll, did, "ricezione", str(e), False)
+            return 0
+        await _risolto(coll, did, "ricezione")
+        return int(salvato)
+    return 0
+
+
 async def _pull_files(cl, peer: str, h: dict, changes: list, scarto: float = 0) -> int:
     """Scarica dal peer i file nuovi/modificati indicati nelle modifiche."""
     n = 0
     for c in changes:
-        if not is_file_coll(c["coll"]) or c["op"] != "upsert":
-            continue
-        r = await cl.get(f"{peer}/api/sync/file", params={"coll": c["coll"], "doc_id": c["doc_id"]}, headers=h)
-        if r.status_code == 404:
-            continue
-        r.raise_for_status()
-        info = json_util.loads(r.headers.get("X-Sync-File") or "{}")
-        info["_sync_ts"] = float(info.get("_sync_ts") or 0) - scarto
-        if await store_file(c["coll"], c["doc_id"], r.content, info):
-            n += 1
-    return n
-
-
-async def _invia_file(cl, peer: str, h: dict, coll: str, oid: ObjectId, scarto: float, solo_se_manca: bool = False) -> int:
-    meta = await db[coll].find_one({"_id": oid})
-    if not meta:
-        return 0
-    data = await (await _bucket(coll).open_download_stream(oid)).read()
-    info = {**_info_file(meta, data, scarto), "solo_se_manca": solo_se_manca}
-    r = (await cl.put(f"{peer}/api/sync/file", params={"coll": coll, "doc_id": str(oid)}, content=data,
-                      headers={**h, "X-Sync-File": json_util.dumps(info), "Content-Type": "application/octet-stream"})).raise_for_status().json()
-    return int(bool(r.get("salvato")))
-
-
-async def _push_files(cl, peer: str, h: dict, payload: list, scarto: float = 0) -> int:
-    n = 0
-    for c in payload:
         if is_file_coll(c["coll"]) and c["op"] == "upsert":
-            n += await _invia_file(cl, peer, h, c["coll"], ObjectId(c["doc_id"]), scarto)
+            n += await _scarica_file(cl, peer, h, c["coll"], c["doc_id"], scarto)
     return n
+
+
+async def _invia_file(cl, peer: str, h: dict, coll: str, oid: ObjectId, scarto: float, solo_se_manca: bool = False) -> tuple:
+    """Invia un file al server. Ritorna (salvati, esito) con esito ok | illeggibile | errore."""
+    try:
+        letto = await _leggi_file(coll, oid)
+    except Illeggibile as e:
+        await _problema(coll, str(oid), "invio", f"file illeggibile su questa postazione: {e}", True)
+        return 0, "illeggibile"
+    if not letto:
+        return 0, "ok"
+    meta, data = letto
+    info = {**_info_file(meta, data, scarto), "solo_se_manca": solo_se_manca}
+    for tentativo in range(2):
+        r = await _rete(cl.put, f"{peer}/api/sync/file", params={"coll": coll, "doc_id": str(oid)}, content=data,
+                        headers={**h, "X-Sync-File": json_util.dumps(info), "Content-Type": "application/octet-stream"})
+        if _temporaneo(r):
+            r.raise_for_status()
+        if r.status_code == 200:
+            await _risolto(coll, str(oid), "invio")
+            return int(bool(r.json().get("salvato"))), "ok"
+        if r.status_code == 422 and tentativo == 0:  # arrivato rovinato: si rimanda una volta
+            continue
+        await _problema(coll, str(oid), "invio", f"il server ha risposto {r.status_code}: {r.text[:200]}", False)
+        return 0, "errore"
+    return 0, "errore"
+
+
+async def _invia_modifiche(cl, peer: str, h: dict, payload: list) -> tuple:
+    """Invia un blocco di modifiche; ritorna (applicate, codici rifiutati dal server)."""
+    r = await _rete(cl.post, f"{peer}/api/sync/apply", content=json_util.dumps({"changes": payload}), headers={**h, "Content-Type": "application/json"})
+    r.raise_for_status()
+    body = r.json()
+    rifiutati = set()
+    for e in body.get("errori") or []:
+        rifiutati.add((e["coll"], e["doc_id"]))
+        await _problema(e["coll"], e["doc_id"], "invio", f"rifiutato dal server: {e.get('motivo')}", False)
+    for c in payload:
+        if not is_file_coll(c["coll"]) and (c["coll"], c["doc_id"]) not in rifiutati:
+            await _risolto(c["coll"], c["doc_id"], "invio")
+    return int(body.get("applicate") or 0), rifiutati
 
 
 def _origin_reset(tok):
@@ -301,7 +428,9 @@ def _origin_reset(tok):
 async def apply_remote(request: Request, x_sync_token: str = Header(default=""), x_sync_nodo: str = Header(default="")):
     _check(x_sync_token)
     body = json_util.loads((await request.body()).decode() or "{}")
-    return {"applicate": await apply_changes(body.get("changes") or [], nodo=x_sync_nodo)}
+    errori: list = []
+    n = await apply_changes(body.get("changes") or [], nodo=x_sync_nodo, errori=errori)
+    return {"applicate": n, "errori": errori}
 
 
 # ---------- client (gira solo dove SYNC_PEER_URL è configurato) ----------
@@ -325,7 +454,8 @@ async def _mappa_remota(cl, peer: str, h: dict, coll: str) -> dict:
     """Codice → ora di modifica di tutti i documenti/file di una collezione sul server."""
     out, skip = {}, 0
     while True:
-        r = json_util.loads((await cl.get(f"{peer}/api/sync/snapshot", params={"coll": coll, "skip": skip}, headers=h)).raise_for_status().text)
+        r = await _rete(cl.get, f"{peer}/api/sync/snapshot", params={"coll": coll, "skip": skip}, headers=h)
+        r = json_util.loads(r.raise_for_status().text)
         kk = r.get("key") or "id"
         out.update({d[kk]: float(d.get("_sync_ts") or 0) for d in r["docs"] if d.get(kk)})
         skip += len(r["docs"])
@@ -345,7 +475,7 @@ async def _invia_tutto(cl, peer: str, h: dict, scarto: float) -> int:
             async for m in db[coll].find({}, {"_id": 1, "_sync_ts": 1}):
                 lts, rts = float(m.get("_sync_ts") or 0), remoti.get(str(m["_id"]))
                 if rts is None or (lts > 0 and rts < lts + scarto):
-                    n += await _invia_file(cl, peer, h, coll, m["_id"], scarto, solo_se_manca=lts == 0)
+                    n += (await _invia_file(cl, peer, h, coll, m["_id"], scarto, solo_se_manca=lts == 0))[0]
             continue
         k, skip = chiave(coll), 0
         while True:
@@ -354,25 +484,54 @@ async def _invia_tutto(cl, peer: str, h: dict, scarto: float) -> int:
                 break
             payload = [{"coll": coll, "doc_id": d[k], "op": "upsert", "ts": float(d.get("_sync_ts") or 0) + scarto, "doc": filtra(coll, d[k], d),
                         **({"solo_se_manca": True} if not d.get("_sync_ts") else {})}
-                       for d in docs if d.get(k)]
+                       for d in docs if d.get(k) and not doc_escluso(coll, d.get(k))]
             if payload:
-                r = (await cl.post(f"{peer}/api/sync/apply", content=json_util.dumps({"changes": payload}), headers={**h, "Content-Type": "application/json"})).raise_for_status().json()
-                n += int(r.get("applicate") or 0)
+                n += (await _invia_modifiche(cl, peer, h, payload))[0]
             skip += len(docs)
             if len(docs) < PAGE:
                 break
     return n
 
 
-async def _verifica_file(cl, peer: str, h: dict):
-    """L'allineamento è completo solo se ogni file di questa postazione esiste anche sul server."""
+async def _verifica_file(cl, peer: str, h: dict) -> int:
+    """Quanti file di questa postazione mancano ancora sul server (esclusi quelli illeggibili qui, che non si possono inviare)."""
+    illeggibili = {(p["coll"], p["doc_id"]) async for p in db["_sync_problemi"].find({"direzione": "invio", "illeggibile": True})}
     mancanti = 0
     for coll in await db.list_collection_names():
         if is_file_coll(coll):
             remoti = await _mappa_remota(cl, peer, h, coll)
-            mancanti += sum([1 async for m in db[coll].find({}, {"_id": 1}) if str(m["_id"]) not in remoti])
-    if mancanti:
-        raise RuntimeError(f"allineamento file incompleto: {mancanti} file non ancora sul server, si riprova")
+            mancanti += sum([1 async for m in db[coll].find({}, {"_id": 1}) if str(m["_id"]) not in remoti and (coll, str(m["_id"])) not in illeggibili])
+    return mancanti
+
+
+async def _riprova_ricezioni(cl, peer: str, h: dict, scarto: float) -> int:
+    """Riprova gli elementi che in un giro precedente non è stato possibile ricevere."""
+    n = 0
+    for p in await db["_sync_problemi"].find({"direzione": "ricezione"}, {"_id": 0}).to_list(500):
+        if is_file_coll(p["coll"]):
+            n += await _scarica_file(cl, peer, h, p["coll"], p["doc_id"], scarto)
+            continue
+        r = await _rete(cl.get, f"{peer}/api/sync/doc", params={"coll": p["coll"], "doc_id": p["doc_id"]}, headers=h)
+        if _temporaneo(r):
+            r.raise_for_status()
+        if r.status_code != 200:
+            await _problema(p["coll"], p["doc_id"], "ricezione", f"il server ha risposto {r.status_code}", False)
+            continue
+        n += await _ricevi([json_util.loads(r.text)], scarto)
+    return n
+
+
+async def _ricevi(changes: list, scarto: float) -> int:
+    """Applica modifiche ricevute; i documenti non salvati restano tra gli elementi da riprovare."""
+    errori: list = []
+    n = await apply_changes(changes, scarto, errori=errori)
+    falliti = {(e["coll"], e["doc_id"]) for e in errori}
+    for e in errori:
+        await _problema(e["coll"], e["doc_id"], "ricezione", e["motivo"], False)
+    for c in changes:
+        if not is_file_coll(c["coll"]) and (c["coll"], c["doc_id"]) not in falliti:
+            await _risolto(c["coll"], c["doc_id"], "ricezione")
+    return n
 
 
 async def sync_once() -> dict:
@@ -381,62 +540,98 @@ async def sync_once() -> dict:
         return _stato
     _stato["in_corso"] = True
     _stato["ultimo_tentativo"] = now_ts()
+    _ciclo.update(problemi=[], incompleto="")
     h = {"X-Sync-Token": _token(), "X-Sync-Nodo": _cfg["nodo"], "X-Sync-Nome": socket.gethostname()[:80]}
+    inviati = ricevuti = 0
     try:
-        async with httpx.AsyncClient(timeout=60) as cl:
+        async with httpx.AsyncClient(timeout=120) as cl:
             s = await _state()
             scarto = await _misura_scarto(cl, peer, h)
             _stato["scarto_orologio"] = round(scarto)
-            if not s.get("specchio_v4"):  # versione con file GridFS completi: si riallinea tutto una volta
-                s["pull_ts"] = None
-            # 1) primo allineamento completo: prima tutto dal server, poi tutto il resto di questa postazione al server
-            if s.get("pull_ts") is None:
-                start = now_ts() + scarto  # sull'orologio del server
-                colls = (await cl.get(f"{peer}/api/sync/collections", headers=h)).raise_for_status().json()
-                _stato["ricevuti"] = 0
-                for coll in colls:
-                    skip = 0
-                    while True:
-                        r = json_util.loads((await cl.get(f"{peer}/api/sync/snapshot", params={"coll": coll, "skip": skip}, headers=h)).raise_for_status().text)
-                        kk = r.get("key") or "id"
-                        chg = [{"coll": coll, "doc_id": d[kk], "op": "upsert", "ts": float(d.get("_sync_ts") or 0), "doc": d} for d in r["docs"] if d.get(kk)]
-                        _stato["ricevuti"] += await _pull_files(cl, peer, h, chg, scarto) if is_file_coll(coll) else await apply_changes(chg, scarto)
-                        skip += len(r["docs"])
-                        if not r["has_more"]:
-                            break
-                await db["_sync_log"].update_many({"origin": {"$ne": "sync"}}, {"$set": {"inviato": True}})
-                _stato["inviati"] = await _invia_tutto(cl, peer, h, scarto)
-                await _verifica_file(cl, peer, h)
-                s["pull_ts"], s["specchio_v3"], s["specchio_v4"] = start, True, True
-                await _save_state(s)
-            # 2) pull incrementale
+            # 1) primo allineamento (riprende da dove si era fermato): prima tutto dal server, poi tutto da qui al server
+            if not s.get("specchio_v4"):
+                if not s.get("snap"):
+                    s["snap"], s["pull_ts"] = {"start": now_ts() + scarto, "fatte": []}, None
+                    await _save_state(s)
+                snap = s["snap"]
+                if snap.get("fatte") is not None:
+                    r = await _rete(cl.get, f"{peer}/api/sync/collections", headers=h)
+                    for coll in r.raise_for_status().json():
+                        if coll in snap["fatte"]:
+                            continue
+                        skip = 0
+                        while True:
+                            r = json_util.loads((await _rete(cl.get, f"{peer}/api/sync/snapshot", params={"coll": coll, "skip": skip}, headers=h)).raise_for_status().text)
+                            kk = r.get("key") or "id"
+                            chg = [{"coll": coll, "doc_id": d[kk], "op": "upsert", "ts": float(d.get("_sync_ts") or 0), "doc": d} for d in r["docs"] if d.get(kk)]
+                            ricevuti += await _pull_files(cl, peer, h, chg, scarto) if is_file_coll(coll) else await _ricevi(chg, scarto)
+                            skip += len(r["docs"])
+                            if not r["has_more"]:
+                                break
+                        snap["fatte"].append(coll)
+                        await _save_state(s)
+                    # ricezione completata: da qui in poi arrivano le modifiche successive all'inizio
+                    await db["_sync_log"].update_many({"origin": {"$ne": "sync"}}, {"$set": {"inviato": True}})
+                    s["pull_ts"], snap["fatte"] = snap["start"], None
+                    await _save_state(s)
+                prima = len(_ciclo["problemi"])
+                inviati += await _invia_tutto(cl, peer, h, scarto)
+                mancanti = await _verifica_file(cl, peer, h)
+                bloccanti = [p for p in _ciclo["problemi"][prima:] if not p["illeggibile"]]
+                if mancanti or bloccanti:
+                    _ciclo["incompleto"] = f"allineamento iniziale non ancora completo ({mancanti} file mancanti sul server, {len(bloccanti)} elementi rifiutati): si riprova al prossimo giro"
+                else:
+                    s.pop("snap", None)
+                    s["specchio_v3"] = s["specchio_v4"] = True
+                    await _save_state(s)
+            # 2) elementi non ricevuti nei giri precedenti, poi pull incrementale
+            ricevuti += await _riprova_ricezioni(cl, peer, h, scarto)
             while True:
-                r = json_util.loads((await cl.get(f"{peer}/api/sync/changes", params={"since": s["pull_ts"]}, headers=h)).raise_for_status().text)
+                r = json_util.loads((await _rete(cl.get, f"{peer}/api/sync/changes", params={"since": s["pull_ts"]}, headers=h)).raise_for_status().text)
                 if r["changes"]:
-                    _stato["ricevuti"] += await apply_changes(r["changes"], scarto) + await _pull_files(cl, peer, h, r["changes"], scarto)
+                    ricevuti += await _ricevi(r["changes"], scarto) + await _pull_files(cl, peer, h, r["changes"], scarto)
                     s["pull_ts"] = max(c.get("seq") or c["ts"] for c in r["changes"])
                     await _save_state(s)
                 if not r["has_more"]:
                     break
-            # 3) push
+            # 3) push: ogni elemento viene segnato inviato solo se arrivato (o illeggibile qui); gli altri restano in coda
+            saltati = 0
             while True:
-                entries = await _da_inviare()
+                entries = await _da_inviare(saltati)
                 if not entries:
                     break
                 payload = [{**c, "ts": c["ts"] + scarto} for c in await _with_docs(entries)]  # ore sull'orologio del peer
-                r = (await cl.post(f"{peer}/api/sync/apply", content=json_util.dumps({"changes": payload}), headers={**h, "Content-Type": "application/json"})).raise_for_status().json()
-                _stato["inviati"] += int(r.get("applicate") or 0) + await _push_files(cl, peer, h, payload, scarto)
-                for e in entries:  # se nel frattempo è cambiato, resta da inviare
+                n, rifiutati = await _invia_modifiche(cl, peer, h, payload)
+                inviati += n
+                for e, c in zip(entries, payload):
+                    esito = "ok"
+                    if is_file_coll(c["coll"]) and c["op"] == "upsert":
+                        k, esito = await _invia_file(cl, peer, h, c["coll"], ObjectId(c["doc_id"]), scarto)
+                        inviati += k
+                    if (c["coll"], c["doc_id"]) in rifiutati or esito == "errore":
+                        saltati += 1
+                        continue
+                    # se nel frattempo è cambiato, resta da inviare
                     await db["_sync_log"].update_one({"coll": e["coll"], "doc_id": e["doc_id"], "ts": e["ts"]}, {"$set": {"inviato": True}})
                 if len(entries) < PAGE:
                     break
-        _stato["ultimo_ok"] = now_ts()
+        _stato["ultimo_ciclo"] = now_ts()
         _stato["ultimo_errore"] = ""
-    except Exception as e:  # offline o peer non raggiungibile: si riprova al prossimo giro
-        _stato["ultimo_errore"] = str(e)[:200]
-        logger.warning("sync: %s", e)
+        bloccanti = [p for p in _ciclo["problemi"] if not p["illeggibile"]]
+        pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}})
+        da_ricevere = await db["_sync_problemi"].count_documents({"direzione": "ricezione", "illeggibile": {"$ne": True}})
+        if bloccanti or pend or da_ricevere or _ciclo["incompleto"]:
+            _stato["esito"] = "incompleto"
+            _stato["ultimo_errore"] = _ciclo["incompleto"] or f"{len(bloccanti) or pend or da_ricevere} elementi non sincronizzati: si riprova al prossimo giro"
+        else:  # tutto ciò che si può trasferire è allineato (i file rovinati all'origine restano segnalati)
+            _stato["ultimo_ok"] = _stato["ultimo_ciclo"]
+            _stato["esito"] = "avvisi" if await db["_sync_problemi"].count_documents({}) else "ok"
+    except Exception as e:  # offline o server non raggiungibile: si riprova al prossimo giro, nulla viene perso
+        _stato["esito"] = "errore"
+        _stato["ultimo_errore"] = f"{type(e).__name__}: {str(e)[:200]}"
+        logger.warning("sync: giro interrotto: %s", e)
     finally:
-        _stato["in_corso"] = False
+        _stato.update(in_corso=False, inviati=inviati, ricevuti=ricevuti)
     return _stato
 
 
@@ -462,7 +657,9 @@ async def sync_loop():
 async def stato():
     pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}) if _peer() else 0
     postazioni = [] if _peer() else await db["_sync_nodi"].find({}, {"_id": 0}).sort("ultimo_contatto", -1).to_list(50)
-    return {**_stato, "peer": _peer(), "configurato": bool(_peer() and _token()), "token_presente": bool(_token()), "in_attesa_di_invio": pend, "postazioni": postazioni}
+    problemi = await db["_sync_problemi"].find({}, {"_id": 0}).sort("ultimo", -1).to_list(50)
+    return {**_stato, "peer": _peer(), "configurato": bool(_peer() and _token()), "token_presente": bool(_token()), "in_attesa_di_invio": pend,
+            "postazioni": postazioni, "problemi": problemi, "problemi_totale": await db["_sync_problemi"].count_documents({})}
 
 
 async def _salva_config(token: str, peer: str):
