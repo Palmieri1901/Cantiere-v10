@@ -1112,36 +1112,30 @@ async def ordine_composto_pdf(payload: OrdineComposto):
                 story.append(Paragraph(" · ".join(info), styles["Normal"]))
         story.append(Spacer(1, 4))
 
-        headers = ["Codice", "Descrizione", "U.M.", "Giacenza", "Scorta min.", "Q.tà ordinata"]
+        headers = ["Codice", "Articolo", "Q.tà richiesta"]
         data = [headers]
         articoli.sort(key=lambda a: (a.get("categoria", "") or "", a.get("nome", "")))
         for a in articoli:
-            qt = float(a.get("quantita", 0))
-            sm = float(a.get("scorta_minima", 0))
             desc = (a.get("nome", "") or "")
             nota = note_map.get(a["id"], "")
             if nota:
                 desc += f"  ({nota})"
             data.append([
                 a.get("codice", "") or "—",
-                desc,
-                a.get("unita_misura", "pz") or "pz",
-                f"{qt:g}",
-                f"{sm:g}",
-                f"{qty_map.get(a['id'], 0):g}",
+                Paragraph(desc, styles["Normal"]),
+                f"{qty_map.get(a['id'], 0):g} {a.get('unita_misura', 'pz') or 'pz'}",
             ])
-        t = Table(data, colWidths=[25*mm, 75*mm, 15*mm, 20*mm, 20*mm, 30*mm], repeatRows=1)
+        t = Table(data, colWidths=[35*mm, 110*mm, 35*mm], repeatRows=1)
         t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 8),
-            ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("ALIGN", (2, 0), (2, -1), "RIGHT"),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
             ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("BACKGROUND", (5, 1), (5, -1), colors.HexColor("#fef3c7")),
-            ("FONTNAME", (5, 1), (5, -1), "Helvetica-Bold"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("FONTNAME", (2, 1), (2, -1), "Helvetica-Bold"),
         ]))
         story.append(t)
         story.append(Spacer(1, 10))
@@ -1225,7 +1219,7 @@ async def ordine_fornitore_pdf(fornitore_id: Optional[str] = None):
             styles["Normal"]))
         story.append(Spacer(1, 6))
 
-        headers = ["Codice", "Descrizione", "U.M.", "Giacenza", "Scorta min.", "Q.tà da ordinare"]
+        headers = ["Codice", "Articolo", "Q.tà richiesta"]
         data = [headers]
         for d in docs:
             qt = float(d.get("quantita", 0))
@@ -1234,25 +1228,20 @@ async def ordine_fornitore_pdf(fornitore_id: Optional[str] = None):
             da_ordinare = max(int(sm * 2 - qt + 0.999), int(sm) or 1)
             data.append([
                 d.get("codice", "") or "—",
-                (d.get("nome", "") or ""),
-                d.get("unita_misura", "pz") or "pz",
-                f"{qt:g}",
-                f"{sm:g}",
-                str(da_ordinare),
+                Paragraph(d.get("nome", "") or "", styles["Normal"]),
+                f"{da_ordinare} {d.get('unita_misura', 'pz') or 'pz'}",
             ])
-        table = Table(data, colWidths=[25*mm, 75*mm, 15*mm, 20*mm, 20*mm, 30*mm], repeatRows=1)
+        table = Table(data, colWidths=[35*mm, 110*mm, 35*mm], repeatRows=1)
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 8),
-            ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("ALIGN", (2, 0), (2, -1), "RIGHT"),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
             ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            # Evidenziazione colonna "Q.tà da ordinare"
-            ("BACKGROUND", (5, 1), (5, -1), colors.HexColor("#fef3c7")),
-            ("FONTNAME", (5, 1), (5, -1), "Helvetica-Bold"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("FONTNAME", (2, 1), (2, -1), "Helvetica-Bold"),
         ]))
         story.append(table)
 

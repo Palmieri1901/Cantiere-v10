@@ -1374,3 +1374,4 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - ComponiOrdineDialog: niente articoli sotto scorta inseriti in automatico; scelto un fornitore compare il tasto «Sotto scorta di <fornitore> (N)» con elenco a spunta, «Spunta tutti», «Aggiungi selezionati» (quantità suggerita come prima). Sotto scorta = giacenza <= scorta minima con minima > 0.
 - Articoli a giacenza 0 nei lavori: nessun blocco trovato nel codice (LavoriSection avvisa e va in negativo, backend non blocca) → chiesto all utente in quale schermata succede.
 - 2026-12-20: «Sotto scorta» ora include anche gli articoli a giacenza 0 o negativa senza scorta minima (prima esclusi: per osculati contava sempre 0).
+- 2026-12-20: PDF ordine (componi-pdf e ordine-fornitore.pdf): tabella solo Codice, Articolo, Q.tà richiesta (con unità); tolte Giacenza e Scorta minima.
