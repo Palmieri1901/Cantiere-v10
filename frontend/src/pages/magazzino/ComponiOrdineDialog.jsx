@@ -9,7 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from "sonner";
 import { ShoppingCart, Search, Plus, X, FileDown, AlertTriangle, CheckSquare, Square } from "lucide-react";
 
-const sottoScorta = (a) => Number(a.quantita || 0) <= Number(a.scorta_minima || 0) && Number(a.scorta_minima || 0) > 0;
+// da riordinare: giacenza a 0 (o negativa) oppure pari/sotto la scorta minima impostata
+const sottoScorta = (a) => Number(a.quantita || 0) <= Math.max(0, Number(a.scorta_minima || 0));
 const qtaSuggerita = (a) => Math.max(Math.ceil(Number(a.scorta_minima || 0) * 2 - Number(a.quantita || 0)), Math.ceil(Number(a.scorta_minima || 0)) || 1);
 
 export default function ComponiOrdineDialog({ open, onOpenChange, articoli, fornitori }) {
