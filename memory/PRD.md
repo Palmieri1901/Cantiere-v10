@@ -1369,3 +1369,7 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 ## 2026-12-19 — iPhone: app dalla Home già collegata
 - pwaApp.js: cookie geb_collega_app (Secure, SameSite=Strict, path dell app, 7 giorni) con chiave/indirizzo/nome scritto solo su iPhone in Safari quando il dipendente è collegato; alla prima apertura in modalità Home (standalone) LoginKey lo legge, lo cancella e usa la normale funzione Entra (verifica /me). Cancellato a ogni uscita o chiave non valida. iOS 17.2+ copia i cookie nell app della Home; iOS precedenti: chiave da inserire una volta. Android non usa il cookie.
 - Test simulati: Safari→Home entra senza chiave, cookie consumato, riapertura collegata, chiave falsa respinta, uscita cancella cookie, Android invariato.
+
+## 2026-12-20 — Componi ordine: parte vuoto
+- ComponiOrdineDialog: niente articoli sotto scorta inseriti in automatico; scelto un fornitore compare il tasto «Sotto scorta di <fornitore> (N)» con elenco a spunta, «Spunta tutti», «Aggiungi selezionati» (quantità suggerita come prima). Sotto scorta = giacenza <= scorta minima con minima > 0.
+- Articoli a giacenza 0 nei lavori: nessun blocco trovato nel codice (LavoriSection avvisa e va in negativo, backend non blocca) → chiesto all utente in quale schermata succede.

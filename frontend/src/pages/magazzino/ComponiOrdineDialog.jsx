@@ -7,7 +7,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { ShoppingCart, Search, Plus, X, FileDown } from "lucide-react";
+import { ShoppingCart, Search, Plus, X, FileDown, AlertTriangle, CheckSquare, Square } from "lucide-react";
+
+const sottoScorta = (a) => Number(a.quantita || 0) <= Number(a.scorta_minima || 0) && Number(a.scorta_minima || 0) > 0;
+const qtaSuggerita = (a) => Math.max(Math.ceil(Number(a.scorta_minima || 0) * 2 - Number(a.quantita || 0)), Math.ceil(Number(a.scorta_minima || 0)) || 1);
 
 export default function ComponiOrdineDialog({ open, onOpenChange, articoli, fornitori }) {
   const [items, setItems] = useState([]);
@@ -15,28 +18,30 @@ export default function ComponiOrdineDialog({ open, onOpenChange, articoli, forn
   const [fFornitore, setFFornitore] = useState("all");
   const [note, setNote] = useState("");
   const [downloading, setDownloading] = useState(false);
+  const [soloSotto, setSoloSotto] = useState(false);
+  const [spuntati, setSpuntati] = useState([]);
 
   const artMap = useMemo(() => Object.fromEntries((articoli || []).map((a) => [a.id, a])), [articoli]);
   const fornMap = useMemo(() => Object.fromEntries((fornitori || []).map((f) => [f.id, f.nome])), [fornitori]);
 
+  // L'ordine parte sempre vuoto: gli articoli sotto scorta si scelgono a mano, fornitore per fornitore
   useEffect(() => {
     if (!open) return;
-    const sotto = (articoli || []).filter((a) => Number(a.quantita || 0) <= Number(a.scorta_minima || 0));
-    setItems(sotto.map((a) => ({
-      articolo_id: a.id,
-      quantita: Math.max(Math.ceil(Number(a.scorta_minima || 0) * 2 - Number(a.quantita || 0)), Math.ceil(Number(a.scorta_minima || 0)) || 1),
-      nota: "",
-    })));
+    setItems([]);
     setNote("");
     setQ("");
     setFFornitore("all");
-  }, [open, articoli]);
+    setSoloSotto(false);
+    setSpuntati([]);
+  }, [open]);
+  useEffect(() => { setSoloSotto(false); setSpuntati([]); }, [fFornitore]);
 
   const disponibili = useMemo(() => {
     const selected = new Set(items.map((i) => i.articolo_id));
     return (articoli || [])
       .filter((a) => !selected.has(a.id))
       .filter((a) => fFornitore === "all" || (a.fornitore_id || "") === fFornitore)
+      .filter((a) => !soloSotto || sottoScorta(a))
       .filter((a) => {
         if (!q) return true;
         const rx = q.toLowerCase();
@@ -45,10 +50,22 @@ export default function ComponiOrdineDialog({ open, onOpenChange, articoli, forn
           || (a.descrizione || "").toLowerCase().includes(rx)
           || (a.categoria || "").toLowerCase().includes(rx);
       })
-      .slice(0, 50);
-  }, [articoli, items, q, fFornitore]);
+      .slice(0, soloSotto ? 500 : 50);
+  }, [articoli, items, q, fFornitore, soloSotto]);
+
+  const nSottoForn = useMemo(() => {
+    const selected = new Set(items.map((i) => i.articolo_id));
+    return (articoli || []).filter((a) => (a.fornitore_id || "") === fFornitore && sottoScorta(a) && !selected.has(a.id)).length;
+  }, [articoli, items, fFornitore]);
 
   const add = (a) => setItems((prev) => [...prev, { articolo_id: a.id, quantita: 1, nota: "" }]);
+  const spunta = (aid) => setSpuntati((s) => (s.includes(aid) ? s.filter((x) => x !== aid) : [...s, aid]));
+  const aggiungiSpuntati = () => {
+    const nuovi = spuntati.map((aid) => artMap[aid]).filter(Boolean);
+    setItems((prev) => [...prev, ...nuovi.map((a) => ({ articolo_id: a.id, quantita: qtaSuggerita(a), nota: "" }))]);
+    toast.success(`Aggiunti ${nuovi.length} articoli sotto scorta`);
+    setSpuntati([]);
+  };
   const remove = (aid) => setItems((prev) => prev.filter((i) => i.articolo_id !== aid));
   const setQty = (aid, v) => setItems((prev) => prev.map((i) => i.articolo_id === aid ? { ...i, quantita: v } : i));
 
@@ -105,7 +122,7 @@ export default function ComponiOrdineDialog({ open, onOpenChange, articoli, forn
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><ShoppingCart className="w-5 h-5 text-primary" /> Componi ordine</DialogTitle>
           <DialogDescription>
-            Sono già inclusi gli articoli <b>sotto scorta minima</b>. Puoi aggiungere altri articoli, modificare le quantità o rimuovere quelli non necessari, poi scarica il PDF raggruppato per fornitore.
+            L'ordine parte <b>vuoto</b>. Scegli un fornitore: con il tasto <b>Sotto scorta</b> vedi i suoi articoli da riordinare e spunti quelli da inserire. Puoi aggiungere anche altri articoli e modificare le quantità, poi scarica il PDF raggruppato per fornitore.
           </DialogDescription>
         </DialogHeader>
 
@@ -161,17 +178,38 @@ export default function ComponiOrdineDialog({ open, onOpenChange, articoli, forn
                 <Input placeholder="Cerca articolo…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8 h-9 text-sm" data-testid="search-add-articolo" />
               </div>
               <Select value={fFornitore} onValueChange={setFFornitore}>
-                <SelectTrigger className="w-40 h-9 text-sm"><SelectValue placeholder="Fornitore" /></SelectTrigger>
+                <SelectTrigger className="w-40 h-9 text-sm" data-testid="ordine-filtro-fornitore"><SelectValue placeholder="Fornitore" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Tutti i fornitori</SelectItem>
                   {(fornitori || []).map((f) => <SelectItem key={f.id} value={f.id}>{f.nome}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
+            {fFornitore !== "all" && (
+              <div className="flex flex-wrap gap-2 mb-2">
+                <Button size="sm" variant={soloSotto ? "default" : "outline"} onClick={() => { setSoloSotto((v) => !v); setSpuntati([]); }} data-testid="btn-sotto-scorta-fornitore">
+                  <AlertTriangle className="w-3.5 h-3.5 mr-1" /> {soloSotto ? "Mostra tutti gli articoli" : `Sotto scorta di ${fornMap[fFornitore] || "questo fornitore"} (${nSottoForn})`}
+                </Button>
+                {soloSotto && disponibili.length > 0 && (
+                  <>
+                    <Button size="sm" variant="ghost" onClick={() => setSpuntati(spuntati.length === disponibili.length ? [] : disponibili.map((a) => a.id))} data-testid="btn-spunta-tutti">{spuntati.length === disponibili.length ? "Togli tutte" : "Spunta tutti"}</Button>
+                    <Button size="sm" disabled={!spuntati.length} onClick={aggiungiSpuntati} data-testid="btn-aggiungi-spuntati"><Plus className="w-3.5 h-3.5 mr-1" /> Aggiungi selezionati ({spuntati.length})</Button>
+                  </>
+                )}
+              </div>
+            )}
             <div className="border rounded-md flex-1 overflow-y-auto divide-y">
               {disponibili.length === 0 ? (
-                <div className="text-sm text-muted-foreground p-4 text-center">Nessun articolo disponibile.</div>
-              ) : disponibili.map((a) => (
+                <div className="text-sm text-muted-foreground p-4 text-center" data-testid="ordine-lista-vuota">{soloSotto ? "Nessun articolo sotto scorta per questo fornitore." : "Nessun articolo disponibile."}</div>
+              ) : soloSotto ? disponibili.map((a) => (
+                <button key={a.id} onClick={() => spunta(a.id)} className="w-full text-left px-3 py-2 hover:bg-muted/50 flex items-center gap-2" data-testid={`spunta-${a.id}`}>
+                  {spuntati.includes(a.id) ? <CheckSquare className="w-4 h-4 text-primary shrink-0" /> : <Square className="w-4 h-4 text-muted-foreground shrink-0" />}
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-semibold truncate">{a.nome}</div>
+                    <div className="text-[10px] text-muted-foreground truncate">{a.codice || "—"} · Giac. {Number(a.quantita || 0)} · Min. {Number(a.scorta_minima || 0)} · da ordinare {qtaSuggerita(a)} {a.unita_misura || "pz"}</div>
+                  </div>
+                </button>
+              )) : disponibili.map((a) => (
                 <button
                   key={a.id}
                   onClick={() => add(a)}
