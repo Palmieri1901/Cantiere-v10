@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Fingerprint, ScanFace, KeyRound, Loader2, AlertCircle } from "lucide-react";
-import { isMobile, supportaBiometria, statoBiometria, registraBiometria, sbloccaBiometria, isSbloccato, segnaSbloccato } from "@/lib/passkey";
+import { isMobile, supportaBiometria, statoBiometria, registraBiometria, sbloccaBiometria, isSbloccato, segnaSbloccato, descriviErrore } from "@/lib/passkey";
 
 // Blocco biometrico all'apertura su telefono. Su PC passa oltre (lì vale la password a ogni accesso).
 export default function AppLock({ client, base = "/webauthn", onPassword, passwordLabel = "Usa la password", children }) {
@@ -12,12 +12,12 @@ export default function AppLock({ client, base = "/webauthn", onPassword, passwo
   const sblocca = async () => {
     setStato("busy"); setErr("");
     try { await sbloccaBiometria(client, base); segnaSbloccato(); setStato("ok"); }
-    catch (e) { setErr(e.response?.data?.detail || (e.name === "NotAllowedError" ? "Riconoscimento annullato o non riuscito" : "Sblocco non riuscito")); setStato("lock"); }
+    catch (e) { setErr(`Sblocco non riuscito: ${descriviErrore(e)}`); setStato("lock"); }
   };
   const registra = async () => {
     setStato("busy"); setErr("");
     try { await registraBiometria(client, base); segnaSbloccato(); setStato("ok"); }
-    catch (e) { setErr(e.response?.data?.detail || (e.name === "NotAllowedError" ? "Attivazione annullata" : "Attivazione non riuscita")); setStato("enroll"); }
+    catch (e) { setErr(`Attivazione non riuscita: ${descriviErrore(e)}`); setStato("enroll"); }
   };
 
   const avviato = useRef(false);
@@ -38,7 +38,7 @@ export default function AppLock({ client, base = "/webauthn", onPassword, passwo
       <p className="text-sm text-muted-foreground mt-2 mb-8">
         {enroll ? "Su telefono l'accesso richiede sempre impronta, volto o codice del dispositivo. Attivalo ora: da domani basterà un tocco." : "Conferma con impronta, volto o codice del dispositivo per continuare."}
       </p>
-      {err && <div className="flex items-center gap-2 text-sm text-destructive mb-4" data-testid="app-lock-errore"><AlertCircle className="w-4 h-4" /> {err}</div>}
+      {err && <div className="flex items-start gap-2 text-sm text-destructive mb-4 text-left break-words" data-testid="app-lock-errore"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> <span>{err}</span></div>}
       <div className="w-full space-y-2">
         {enroll
           ? <Button className="w-full h-12" onClick={registra} disabled={stato === "busy"} data-testid="btn-attiva-biometria"><Fingerprint className="w-4 h-4 mr-2" /> Attiva ora</Button>

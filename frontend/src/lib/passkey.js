@@ -16,15 +16,49 @@ export async function statoBiometria(client, base = "/webauthn") {
   return r.data;
 }
 
+// Nome e messaggio reali di un errore WebAuthn (SimpleWebAuthn aggiunge un codice), per mostrarli all'utente
+const SPIEGAZIONI = {
+  InvalidStateError: "su questo telefono esiste già una passkey registrata per questo accesso",
+  NotAllowedError: "richiesta annullata o scaduta",
+  NotSupportedError: "il telefono non supporta questo tipo di passkey",
+  SecurityError: "indirizzo del sito non valido per le passkey",
+  AbortError: "richiesta interrotta",
+  ConstraintError: "verifica dell'identità (impronta/sequenza) non disponibile",
+  UnknownError: "errore del gestore delle passkey del telefono",
+  NotReadableError: "errore del gestore delle passkey del telefono",
+};
+export function descriviErrore(e) {
+  if (e?.response) return `${e.response.data?.detail || "errore del server"} (HTTP ${e.response.status})`;
+  const nome = e?.cause?.name || e?.name || "Errore";
+  const msg = e?.cause?.message || e?.message || "";
+  return `${SPIEGAZIONI[nome] ? `${SPIEGAZIONI[nome]} — ` : ""}${nome}${e?.code ? ` [${e.code}]` : ""}: ${msg}`.trim();
+}
+
+const segnala = (client, base, fase, e) => client.post(`${base}/diagnostica`, {
+  fase, nome: e?.cause?.name || e?.name || "", codice: e?.code || "", messaggio: e?.cause?.message || e?.message || "", user_agent: navigator.userAgent,
+}).catch(() => {});
+
 export async function registraBiometria(client, base = "/webauthn") {
-  const o = await client.post(`${base}/register/options`);
-  const att = await startRegistration({ optionsJSON: typeof o.data === "string" ? JSON.parse(o.data) : o.data });
+  const o = await client.post(`${base}/register/options`, { device_id: deviceId() });
+  let att;
+  try {
+    att = await startRegistration({ optionsJSON: typeof o.data === "string" ? JSON.parse(o.data) : o.data });
+  } catch (e) {
+    segnala(client, base, "registrazione", e);
+    throw e;
+  }
   await client.post(`${base}/register/complete`, { ...att, device_id: deviceId(), device_nome: deviceNome() });
 }
 
 export async function sbloccaBiometria(client, base = "/webauthn") {
   const o = await client.post(`${base}/unlock/options`, { device_id: deviceId() });
-  const ass = await startAuthentication({ optionsJSON: typeof o.data === "string" ? JSON.parse(o.data) : o.data });
+  let ass;
+  try {
+    ass = await startAuthentication({ optionsJSON: typeof o.data === "string" ? JSON.parse(o.data) : o.data });
+  } catch (e) {
+    segnala(client, base, "sblocco", e);
+    throw e;
+  }
   await client.post(`${base}/unlock/complete`, { ...ass, device_id: deviceId() });
 }
 

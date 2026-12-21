@@ -1,5 +1,6 @@
 """Sblocco biometrico (WebAuthn/passkey, autenticatore di piattaforma) per telefono: gestionale (JWT) e app dipendenti (X-Api-Key)."""
 import base64
+import logging
 import os
 import secrets
 import uuid
@@ -18,6 +19,7 @@ from database import db
 from routers.mobile import get_dipendente
 
 router = APIRouter(prefix="/webauthn")
+logger = logging.getLogger(__name__)
 mobile_router = APIRouter(prefix="/api/mobile/webauthn")
 public_router = APIRouter(prefix="/api/webauthn")  # recupero password con impronta, senza login
 CHALLENGE_TTL = timedelta(minutes=2)
@@ -69,14 +71,37 @@ class DeviceIn(BaseModel):
     device_nome: Optional[str] = ""
 
 
+class OpzioniIn(BaseModel):
+    device_id: Optional[str] = ""
+
+
+class DiagnosticaIn(BaseModel):
+    fase: str = ""
+    nome: str = ""
+    codice: str = ""
+    messaggio: str = ""
+    user_agent: str = ""
+
+
+def _diagnostica(chi: str, p: DiagnosticaIn, request: Request) -> dict:
+    """Errore WebAuthn avvenuto nel browser (non arriva altrimenti al server): finisce nei log, non nel database."""
+    rp_id, origin = _rp(request)
+    logger.warning("webauthn %s: %s fallita nel browser — %s %s: %s | rp_id=%s origin=%s | %s", chi, p.fase[:30], p.nome[:60], p.codice[:60],
+                   p.messaggio[:300], rp_id, origin, p.user_agent[:200])
+    return {"ok": True}
+
+
 async def _status(account_id: str, device_id: str) -> dict:
     n = await db.webauthn_credentials.count_documents({"account_id": account_id, "device_id": device_id}) if device_id else 0
     return {"enrolled": n > 0}
 
 
-async def _register_options(account_id: str, request: Request) -> str:
+async def _register_options(account_id: str, request: Request, device_id: str = "") -> str:
     rp_id, _ = _rp(request)
-    existing = await db.webauthn_credentials.find({"account_id": account_id}, {"_id": 0, "credential_id": 1}).to_list(100)
+    # si escludono solo le passkey di QUESTO dispositivo: quelle di installazioni precedenti sullo stesso telefono
+    # (codice dispositivo cambiato) farebbero rifiutare ad Android la nuova registrazione con InvalidStateError
+    q = {"account_id": account_id, **({"device_id": device_id} if device_id else {})}
+    existing = await db.webauthn_credentials.find(q, {"_id": 0, "credential_id": 1}).to_list(100)
     opts = generate_registration_options(
         rp_id=rp_id, rp_name="Gestionale GEBnautica", user_id=secrets.token_bytes(32), user_name=account_id[:60], user_display_name="Gestionale GEBnautica",
         authenticator_selection=AuthenticatorSelectionCriteria(authenticator_attachment=AuthenticatorAttachment.PLATFORM, resident_key=ResidentKeyRequirement.PREFERRED,
@@ -149,8 +174,13 @@ async def status(device_id: str = "", user: dict = Depends(get_current_user)):
 
 
 @router.post("/register/options")
-async def register_options(request: Request, user: dict = Depends(get_current_user)):
-    return await _register_options(_acc(user), request)
+async def register_options(request: Request, p: Optional[OpzioniIn] = None, user: dict = Depends(get_current_user)):
+    return await _register_options(_acc(user), request, (p.device_id if p else "") or "")
+
+
+@router.post("/diagnostica")
+async def diagnostica(p: DiagnosticaIn, request: Request, user: dict = Depends(get_current_user)):
+    return _diagnostica(_acc(user), p, request)
 
 
 @router.post("/register/complete")
@@ -257,8 +287,13 @@ async def status_m(device_id: str = "", dip: dict = Depends(get_dipendente)):
 
 
 @mobile_router.post("/register/options")
-async def register_options_m(request: Request, dip: dict = Depends(get_dipendente)):
-    return await _register_options(_accd(dip), request)
+async def register_options_m(request: Request, p: Optional[OpzioniIn] = None, dip: dict = Depends(get_dipendente)):
+    return await _register_options(_accd(dip), request, (p.device_id if p else "") or "")
+
+
+@mobile_router.post("/diagnostica")
+async def diagnostica_m(p: DiagnosticaIn, request: Request, dip: dict = Depends(get_dipendente)):
+    return _diagnostica(_accd(dip), p, request)
 
 
 @mobile_router.post("/register/complete")

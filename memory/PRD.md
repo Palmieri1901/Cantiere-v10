@@ -1375,3 +1375,9 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Articoli a giacenza 0 nei lavori: nessun blocco trovato nel codice (LavoriSection avvisa e va in negativo, backend non blocca) → chiesto all utente in quale schermata succede.
 - 2026-12-20: «Sotto scorta» ora include anche gli articoli a giacenza 0 o negativa senza scorta minima (prima esclusi: per osculati contava sempre 0).
 - 2026-12-20: PDF ordine (componi-pdf e ordine-fornitore.pdf): tabella solo Codice, Articolo, Q.tà richiesta (con unità); tolte Giacenza e Scorta minima.
+
+## 2026-12-21 — Passkey Android «Attivazione non riuscita»
+- Causa: register/options escludeva TUTTE le passkey dell account; dopo reinstallazione/apertura da icona il device_id cambia ma la passkey resta nel telefono → Android dopo la verifica rifiuta con InvalidStateError (ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED), /register/complete mai chiamato.
+- Fix webauthn_lock.py: register/options accetta {device_id} ed esclude solo le passkey di quel dispositivo (senza device_id comportamento invariato); nuovo POST /diagnostica (gestionale e /api/mobile) che scrive nel log nome/codice/messaggio/rp_id/origin (niente DB).
+- passkey.js: descriviErrore() (spiegazione + nome + codice SimpleWebAuthn + messaggio), segnalazione al server per registrazione e sblocco; AppLock mostra l errore reale.
+- Verificato con autenticatore virtuale Chrome (CDP): vecchie opzioni → InvalidStateError riprodotto; nuove → register/complete e app aperta; errore UV mostrato e registrato nel log.
