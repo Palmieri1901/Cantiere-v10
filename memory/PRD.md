@@ -1388,3 +1388,4 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - anni.apri: nuovo anno con pagato False, data_pagamento None, cliente_prec_id (prima copiava lo stato di pagamento dell anno precedente).
 - models.Cliente: cliente_prec_id, saldato_con.
 - Verificato su schede TEST 2030/2031 (poi eliminate): totale con sospeso, pagamento a cascata e annullamento, saldo separato del 2030 rimuove il sospeso, PDF e righe FIC.
+- 2026-12-21: Manuale PDF aggiornato a versione 2026.12 (conteggio unico, sospesi, tariffe alaggio/varo/fermo/smaltimento, ordine fornitori, app dipendenti lavori.gebnautica.it + installazione + QR, Art. 68, scanner, registro Suzuki, FIC netti/anagrafica, sync server↔postazioni, backup a pezzi, cestino).
