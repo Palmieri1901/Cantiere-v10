@@ -147,7 +147,8 @@ async def _righe_cliente(c: dict) -> List[dict]:
     """Stesso ordine della lista unica del conteggio: rimessaggio, motore voce per voce, lavori eseguiti per data."""
     from helpers import get_tariffe_doc
     from pdf_builders import conteggio_cliente
-    sezioni, _tot = conteggio_cliente(c, await get_tariffe_doc())
+    from sospesi import con_sospesi
+    sezioni, _tot = conteggio_cliente(await con_sospesi(c), await get_tariffe_doc())
     nota = lambda t: {"name": t[:255], "description": "", "qty": 1, "net_price": 0, "_nota": True}  # noqa: E731
     r = []
     for s in sezioni:
@@ -156,8 +157,8 @@ async def _righe_cliente(c: dict) -> List[dict]:
             if x.get("gruppo"):
                 r.append(nota(x["voce"]))
                 continue
-            nome = _etichetta_cliente(x["voce"], x.get("chiave", ""), c.get("anno", "")) if x.get("chiave") == "costo_sosta" else x["voce"]
-            if x.get("qta_txt") and s["titolo"] == "Lavori eseguiti":
+            nome = _etichetta_cliente(x["voce"], x.get("chiave", ""), x.get("anno_rif") or c.get("anno", "")) if x.get("chiave") == "costo_sosta" else x["voce"]
+            if x.get("qta_txt") and x.get("lavoro"):
                 nome = f"{nome} {x['qta_txt']}"
             r.append(_riga(nome, x.get("qta") or 1, x.get("unit") if x.get("unit") is not None else x["importo"]))
     return r

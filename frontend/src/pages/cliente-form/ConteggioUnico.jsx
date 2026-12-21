@@ -19,7 +19,7 @@ export default function ConteggioUnico({ clienteId, aggiornato }) {
         {d.sezioni.length === 0 && <div className="p-4 text-sm text-muted-foreground">{d.errore ? "Conteggio non disponibile" : "Nessun costo configurato"}</div>}
         {d.sezioni.map((s, si) => (
           <div key={s.titolo} data-testid={`conteggio-sezione-${si}`}>
-            <div className="px-3 py-1.5 bg-primary/90 text-primary-foreground text-xs font-semibold uppercase tracking-wider">{s.titolo}</div>
+            <div className={`px-3 py-1.5 text-xs font-semibold uppercase tracking-wider ${s.sospeso_anno ? "bg-amber-700 text-white" : "bg-primary/90 text-primary-foreground"}`} data-testid={s.sospeso_anno ? `conteggio-sospeso-${s.sospeso_anno}` : undefined}>{s.titolo}</div>
             {s.righe.map((r, i) => (
               <div key={i} className={`flex items-baseline gap-3 px-3 py-1.5 text-sm border-b border-border/50 ${r.gruppo ? "bg-muted/50 font-medium" : ""}`}>
                 <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${r.rientro ? "pl-4 text-muted-foreground" : ""}`}>

@@ -89,6 +89,7 @@ async def apri_anno(payload: ApriAnnoRequest):
             data = {**c, **auto_costi, "motore_dettaglio_salvato": dettaglio_motore, "id": new_id, "anno": payload.anno,
                     "created_at": datetime.now(timezone.utc),
                     "updated_at": datetime.now(timezone.utc),
+                    "pagato": False, "data_pagamento": None, "saldato_con": None, "cliente_prec_id": c.get("id"),
                     "note_lavori": "", "scadenza_antivegetativa": None, "scadenza_manutenzione": None}
             try:
                 cli = Cliente(**{k: v for k, v in data.items() if k in Cliente.model_fields or k in ("posto_barca", "scadenza_antivegetativa", "scadenza_manutenzione")})

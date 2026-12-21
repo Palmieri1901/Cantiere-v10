@@ -10,6 +10,7 @@ import pandas as pd
 from database import db
 from helpers import get_tariffe_doc
 from pdf_builders import _build_preventivo_pdf
+from sospesi import con_sospesi
 
 router = APIRouter()
 
@@ -203,7 +204,7 @@ async def export_tutti_pdf():
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for c in clienti_docs:
             lavori_docs = await db.lavori.find({"cliente_id": c["id"]}, {"_id": 0}).sort("data", -1).to_list(500)
-            pdf_bytes = _build_preventivo_pdf(c, lavori_docs, cantiere_doc, t_current, completo=False)
+            pdf_bytes = _build_preventivo_pdf(await con_sospesi(c), lavori_docs, cantiere_doc, t_current, completo=False)
             posto = f"{int(c['posto_barca']):03d}_" if c.get("posto_barca") else ""
             filename = f"{posto}{(c.get('cognome') or 'cliente').lower()}_{(c.get('nome') or '').lower()}.pdf"
             filename = "".join(ch for ch in filename if ch.isalnum() or ch in "._-")

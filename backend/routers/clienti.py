@@ -16,6 +16,7 @@ from helpers import (
     _sanitize_lavorazioni_extra,
 )
 from pdf_builders import _build_preventivo_pdf, _build_storico_pdf
+from sospesi import applica_saldo, con_sospesi
 from routers.contratti import build_contratto_pdf_bytes
 
 router = APIRouter()
@@ -279,6 +280,8 @@ async def update_cliente(cliente_id: str, payload: ClienteCreate):
     merged["updated_at"] = datetime.now(timezone.utc)
     cliente = Cliente(**merged)
     await db.clienti.update_one({"id": cliente_id}, {"$set": serialize(cliente)})
+    if payload.pagato is not None and bool(payload.pagato) != bool(existing.get("pagato")):
+        await applica_saldo(existing, bool(payload.pagato), merged.get("data_pagamento"))
     return cliente
 
 
@@ -302,6 +305,7 @@ async def toggle_pagato(cliente_id: str, payload: PagatoUpdate):
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.clienti.update_one({"id": cliente_id}, {"$set": update})
+    await applica_saldo(existing, update["pagato"], update["data_pagamento"])
     return {"ok": True, "cliente_id": cliente_id, **update}
 
 
@@ -312,7 +316,7 @@ async def conteggio(cliente_id: str):
     doc = await db.clienti.find_one({"id": cliente_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Cliente non trovato")
-    sezioni, totale = conteggio_cliente(doc, await get_tariffe_doc())
+    sezioni, totale = conteggio_cliente(await con_sospesi(doc), await get_tariffe_doc())
     return {"sezioni": sezioni, "totale": totale, "motore_solo_totale": _motore_solo_totale(sezioni, doc)}
 
 
@@ -351,7 +355,7 @@ async def preventivo_pdf(cliente_id: str):
     cantiere_doc = await db.cantiere.find_one({"id": "default"}, {"_id": 0}) or {}
     t_current = await get_tariffe_doc()
 
-    pdf_bytes = _build_preventivo_pdf(doc, lavori_docs, cantiere_doc, t_current, completo=False)
+    pdf_bytes = _build_preventivo_pdf(await con_sospesi(doc), lavori_docs, cantiere_doc, t_current, completo=False)
     filename = f"preventivo_{doc.get('cognome','cliente').lower()}_{doc.get('nome','').lower()}.pdf"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
@@ -372,7 +376,7 @@ async def preventivo_e_contratto_pdf(cliente_id: str):
     cantiere_doc = await db.cantiere.find_one({"id": "default"}, {"_id": 0}) or {}
     t_current = await get_tariffe_doc()
 
-    preventivo_bytes = _build_preventivo_pdf(doc, lavori_docs, cantiere_doc, t_current)
+    preventivo_bytes = _build_preventivo_pdf(await con_sospesi(doc), lavori_docs, cantiere_doc, t_current)
     contratto_testo = cantiere_doc.get("contratto_template") or ""
     contratto_bytes = build_contratto_pdf_bytes(
         doc, cantiere_doc, contratto_testo,

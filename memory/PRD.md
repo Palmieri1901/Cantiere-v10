@@ -1381,3 +1381,10 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Fix webauthn_lock.py: register/options accetta {device_id} ed esclude solo le passkey di quel dispositivo (senza device_id comportamento invariato); nuovo POST /diagnostica (gestionale e /api/mobile) che scrive nel log nome/codice/messaggio/rp_id/origin (niente DB).
 - passkey.js: descriviErrore() (spiegazione + nome + codice SimpleWebAuthn + messaggio), segnalazione al server per registrazione e sblocco; AppLock mostra l errore reale.
 - Verificato con autenticatore virtuale Chrome (CDP): vecchie opzioni → InvalidStateError riprodotto; nuove → register/complete e app aperta; errore UV mostrato e registrato nel log.
+
+## 2026-12-21 — Annualità non saldate riportate nel nuovo anno
+- sospesi.py: anni_in_sospeso (catena cliente_prec_id, altrimenti stesso cognome+nome con una sola scheda per anno), con_sospesi (aggiunge _sospesi al doc), applica_saldo (pagare l anno salda i sospesi con saldato_con; togliere il pagamento li riapre).
+- pdf_builders.conteggio_cliente: sezione «Annualità AAAA in sospeso» con dettaglio di quell anno, nel totale; righe sosta con anno_rif; righe lavori con flag lavoro. Usato da conteggio a schermo, PDF preventivo/contratto, export ZIP, proforma FIC (Sosta annualità dell anno giusto).
+- anni.apri: nuovo anno con pagato False, data_pagamento None, cliente_prec_id (prima copiava lo stato di pagamento dell anno precedente).
+- models.Cliente: cliente_prec_id, saldato_con.
+- Verificato su schede TEST 2030/2031 (poi eliminate): totale con sospeso, pagamento a cascata e annullamento, saldo separato del 2030 rimuove il sospeso, PDF e righe FIC.

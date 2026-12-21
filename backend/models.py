@@ -122,6 +122,8 @@ class Cliente(BaseModel):
     cellulare: Optional[str] = ""
     pagato: bool = False
     data_pagamento: Optional[str] = None
+    cliente_prec_id: Optional[str] = None  # scheda dello stesso cliente nell'anno da cui è stato aperto questo
+    saldato_con: Optional[str] = None  # annualità saldata insieme al conteggio di un anno successivo
     potenza_motore: float = 0.0
     litri_olio_motore: float = 3.0
     litri_olio_piede: float = 1.0

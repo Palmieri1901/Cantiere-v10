@@ -116,7 +116,7 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
                     ("Smaltimento rifiuti", "costo_smaltimento")):
         v = round(float(doc.get(k) or 0), 2)
         if v:
-            rim.append({"voce": voce, "sotto": SOTTOTITOLI_VOCI.get(k, ""), "qta_txt": "", "importo": v, "chiave": k})
+            rim.append({"voce": voce, "sotto": SOTTOTITOLI_VOCI.get(k, ""), "qta_txt": "", "importo": v, "chiave": k, "anno_rif": anno})
     for it in doc.get("lavorazioni_extra") or []:
         v = round(float((it or {}).get("prezzo") or 0), 2)
         if v:
@@ -148,9 +148,16 @@ def conteggio_cliente(doc: dict, t: Tariffe) -> tuple:
                     q = float(str(qta).split()[0].replace(",", ".")) if qta and pu else 1
                 except ValueError:
                     q = 1
-                lav.append({"voce": titolo, "qta_txt": qta, "qta": q or 1, "unit": pu if pu and q else imp, "importo": round(imp, 2), "rientro": True})
+                lav.append({"voce": titolo, "qta_txt": qta, "qta": q or 1, "unit": pu if pu and q else imp, "importo": round(imp, 2), "rientro": True, "lavoro": True})
     if storico:
         sezioni.append({"titolo": "Lavori eseguiti", "righe": lav, "subtotale": round(sum(float(x.get("costo") or 0) for x in storico), 2)})
+    # annualità precedenti non saldate (preparate da sospesi.con_sospesi): entrano nel totale da pagare
+    for s in doc.get("_sospesi") or []:
+        righe = []
+        for sub in s["sezioni"]:
+            righe.append({"voce": f"{sub['titolo']} {s['anno']}", "gruppo": True, "importo": None})
+            righe += [{**r, "rientro": True} for r in sub["righe"]]
+        sezioni.append({"titolo": f"Annualità {s['anno']} in sospeso", "righe": righe, "subtotale": s["totale"], "sospeso_anno": s["anno"]})
     return sezioni, round(sum(s["subtotale"] for s in sezioni), 2)
 
 
@@ -492,7 +499,7 @@ def _build_preventivo_pdf(doc: dict, lavori_docs: list, cantiere_doc: dict, t_cu
     for s in sezioni:
         i = len(dati)
         dati.append([s["titolo"].upper(), "", ""])
-        stile += [("SPAN", (0,i), (-1,i)), ("BACKGROUND", (0,i), (-1,i), TEAK), ("TEXTCOLOR", (0,i), (-1,i), colors.white),
+        stile += [("SPAN", (0,i), (-1,i)), ("BACKGROUND", (0,i), (-1,i), colors.HexColor("#B45309") if s.get("sospeso_anno") else TEAK), ("TEXTCOLOR", (0,i), (-1,i), colors.white),
                   ("FONTNAME", (0,i), (-1,i), "Helvetica-Bold"), ("FONTSIZE", (0,i), (-1,i), 8)]
         for r in s["righe"]:
             i = len(dati)
