@@ -91,3 +91,10 @@ Nota: senza HTTPS la fotocamera del telefono nella PWA non è disponibile (limit
 
 ## 7. App Android nativa
 Il sorgente Flutter è in `mobile_android/` (vedi `mobile_android/README.md`); le API usate sono documentate in `docs/API_MOBILE.md`.
+
+## 8. Domini e verifica dopo l'aggiornamento
+- `DOMAIN` e `APP_DOMAIN` si leggono **solo** da `deploy/.env`. L'updater lancia `docker compose --env-file .env` con un ambiente pulito, così i valori vecchi rimasti nel suo container non possono più sovrascrivere `.env`.
+- Alla fine di ogni aggiornamento l'updater controlla che il frontend abbia ricevuto `DOMAIN`/`APP_DOMAIN` come in `.env`, che Caddy abbia attivato entrambi i siti (nessun sito su `:8080`) e che i due domini carichino l'app. Se un controllo non passa, l'aggiornamento viene segnato **in errore** con il motivo. Poi l'updater si ricrea da solo per caricare il nuovo codice.
+- Controllo a mano: `cd deploy && bash verifica-domini.sh` (esce con un errore se qualcosa non va). Dal gestionale: `GET /api/aggiornamenti/verifica`.
+- **Una sola volta**, sui server che hanno ancora il vecchio updater: `cd deploy && docker compose --env-file .env up -d --build --force-recreate updater frontend`, poi `bash verifica-domini.sh`.
+

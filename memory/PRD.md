@@ -1389,3 +1389,10 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - models.Cliente: cliente_prec_id, saldato_con.
 - Verificato su schede TEST 2030/2031 (poi eliminate): totale con sospeso, pagamento a cascata e annullamento, saldo separato del 2030 rimuove il sospeso, PDF e righe FIC.
 - 2026-12-21: Manuale PDF aggiornato a versione 2026.12 (conteggio unico, sospesi, tariffe alaggio/varo/fermo/smaltimento, ordine fornitori, app dipendenti lavori.gebnautica.it + installazione + QR, Art. 68, scanner, registro Suzuki, FIC netti/anagrafica, sync server↔postazioni, backup a pezzi, cestino).
+
+## 2026-12-21 — APP_DOMAIN=:8080 nel frontend (correzione strutturale updater)
+- Causa: l'updater lanciava `docker compose up` con `env={**os.environ}`. Il suo ambiente era rimasto congelato a un vecchio `.env` (APP_DOMAIN=:8080) e non veniva mai ricreato, perché SERVICES contiene solo backend e frontend. Le variabili dell'ambiente vincono su `.env` → Caddy creava un sito su `:8080` e lavori.gebnautica.it restava vuoto.
+- Correzione (`deploy/updater/updater.py`): tutti i comandi docker usano un ambiente pulito (`_env_compose`) e `--env-file .env`. Dopo il rebuild parte `_verifica_domini()` (printenv nel frontend, config Caddy :2019, HTTP con Host) e l'aggiornamento va in errore se fallisce. Endpoint updater `/verifica` + proxy `GET /api/aggiornamenti/verifica`. L'updater si ricrea da solo tramite un container helper. Aggiunto lo script `deploy/verifica-domini.sh`.
+- Test: `python3 deploy/updater/test_updater.py` 9/9. `caddy adapt` reale con APP_DOMAIN giusto/sbagliato conferma host e :8080.
+- Da fare una volta sul server: `docker compose --env-file .env up -d --build --force-recreate updater frontend`.
+
