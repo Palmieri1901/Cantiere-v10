@@ -1,9 +1,11 @@
 """Servizio updater: riceve i comandi dal backend ed esegue git pull + rebuild dei container."""
+import hashlib
 import json
 import os
 import re
 import subprocess
 import threading
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -19,6 +21,12 @@ SERVICES = ["backend", "frontend"]
 LOCALE = os.environ.get("UPDATER_MODE", "docker") == "locale"  # PC senza Docker (servizi systemd)
 REBUILD_CMD = os.environ.get("REBUILD_CMD") or os.path.join(DEPLOY_DIR, "pc", "ricostruisci.sh")
 MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
+RUN_FILE = os.path.join(DEPLOY_DIR, "backups", "updater-run.json")  # stato dell'ultimo aggiornamento, sopravvive al riavvio
+SOURCE = os.path.join(DEPLOY_DIR, "updater", "updater.py")
+HELPER = "cantiere-updater-helper"
+HELPER_EXIT = os.path.join(DEPLOY_DIR, "backups", "updater-helper.exit")
+HELPER_LOG = os.path.join(DEPLOY_DIR, "backups", "updater-helper.log")
+DC = ["docker", "compose", "--env-file", ".env"]
 
 _lock = threading.Lock()
 _state = {"stato": "idle", "fase": "", "errore": "", "iniziato": None, "terminato": None}
@@ -104,6 +112,18 @@ def status():
 def _set(**kw):
     with _lock:
         _state.update(kw)
+        snap = dict(_state)
+    try:
+        os.makedirs(os.path.dirname(RUN_FILE), exist_ok=True)
+        with open(RUN_FILE, "w") as f:
+            json.dump(snap, f)
+    except OSError as e:
+        _log(f"stato non salvato: {e}")
+
+
+def _sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def _env_file() -> dict:
@@ -132,8 +152,44 @@ def _rebuild():
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=PROJECT_DIR, capture_output=True, text=True).stdout.strip()
     if LOCALE:
         return _run(["bash", REBUILD_CMD], env={**os.environ, "APP_COMMIT": sha})
-    _run(["docker", "compose", "--env-file", ".env", "up", "-d", "--build", "--remove-orphans", *SERVICES], cwd=DEPLOY_DIR, env=_env_compose(sha))
+    env = _env_compose(sha)
+    _run([*DC, "build", *SERVICES, "updater"], cwd=DEPLOY_DIR, env=env)  # anche l'immagine dell'updater col nuovo codice
+    _run([*DC, "up", "-d", "--no-deps", "--force-recreate", "--remove-orphans", *SERVICES], cwd=DEPLOY_DIR, env=env)
     _verifica_domini()
+
+
+def verifica_updater() -> list:
+    """Il codice in esecuzione deve essere identico a deploy/updater/updater.py del repository."""
+    try:
+        attivo, repo = _sha256(os.path.abspath(__file__)), _sha256(SOURCE)
+    except OSError as e:
+        return [f"impossibile confrontare l'updater con il repository: {e}"]
+    if attivo != repo:
+        return [f"l'updater in esecuzione (sha256 {attivo[:12]}…) non corrisponde a deploy/updater/updater.py del repository "
+                f"(sha256 {repo[:12]}…): il container updater non è stato ricostruito"]
+    return []
+
+
+def verifica_compose(env: dict) -> list:
+    """Come Docker Compose risolve le variabili (stesso ambiente pulito usato per l'aggiornamento)."""
+    out = _run([*DC, "config", "--format", "json"], cwd=DEPLOY_DIR, check=False)
+    try:
+        servizi = json.loads(out)["services"]
+    except Exception:  # noqa: BLE001
+        return [f"docker compose config non leggibile: {out[:200]}"]
+    problemi = []
+    fe = servizi.get("frontend", {})
+    for var in ("DOMAIN", "APP_DOMAIN"):
+        risolto = (fe.get("environment") or {}).get(var)
+        if risolto != env.get(var):
+            problemi.append(f"docker compose risolve {var}=«{risolto}» per il frontend invece di «{env.get(var)}»")
+    arg = ((fe.get("build") or {}).get("args") or {}).get("REACT_APP_APP_DIPENDENTI_HOST")
+    if arg != env.get("APP_DOMAIN"):
+        problemi.append(f"il frontend viene compilato con REACT_APP_APP_DIPENDENTI_HOST=«{arg}» invece di «{env.get('APP_DOMAIN')}»")
+    fuori = [v for v in ("DOMAIN", "APP_DOMAIN", "FRONTEND_URL") if v in ((servizi.get("updater") or {}).get("environment") or {})]
+    if fuori:
+        problemi.append(f"il servizio updater riceve {', '.join(fuori)}: non deve (rimuovere env_file dal servizio updater)")
+    return problemi
 
 
 def _http(url: str, host: str) -> tuple:
@@ -150,16 +206,16 @@ def verifica_domini() -> list:
     """Controlli dopo l'aggiornamento: variabili del frontend, configurazione caricata da Caddy, risposta dei due domini.
     Ritorna l'elenco dei problemi (vuoto = tutto a posto)."""
     env = _env_file()
-    problemi = []
+    problemi = verifica_compose(env)
     for var in ("DOMAIN", "APP_DOMAIN"):
         atteso = env.get(var, "").strip()
         if not atteso or atteso.startswith(":") or "://" in atteso:
             problemi.append(f"{var} in deploy/.env non è un dominio valido: «{atteso}»")
             continue
-        ricevuto = _run(["docker", "compose", "--env-file", ".env", "exec", "-T", "frontend", "printenv", var], cwd=DEPLOY_DIR, check=False)
+        ricevuto = _run([*DC, "exec", "-T", "frontend", "printenv", var], cwd=DEPLOY_DIR, check=False)
         if ricevuto != atteso:
             problemi.append(f"il frontend ha {var}=«{ricevuto}» invece di «{atteso}»")
-    caddy = _run(["docker", "compose", "--env-file", ".env", "exec", "-T", "frontend", "wget", "-qO-", "http://localhost:2019/config/"], cwd=DEPLOY_DIR, check=False)
+    caddy = _run([*DC, "exec", "-T", "frontend", "wget", "-qO-", "http://localhost:2019/config/"], cwd=DEPLOY_DIR, check=False)
     try:
         host_caddy = set(re.findall(r'"host":\[([^\]]*)\]', caddy))
         host_caddy = {h.strip('"') for gruppo in host_caddy for h in gruppo.split(",")}
@@ -182,8 +238,7 @@ def verifica_domini() -> list:
 
 def _verifica_domini():
     _set(fase="Verifica dei domini…")
-    import time
-    for tentativo in range(6):  # Caddy impiega qualche secondo a partire
+    for _ in range(6):  # Caddy impiega qualche secondo a partire
         problemi = verifica_domini()
         if not problemi:
             _log("verifica domini: OK")
@@ -207,19 +262,90 @@ def _backup_db(tag):
     return name
 
 
+def _leggi_helper():
+    try:
+        with open(HELPER_EXIT) as f:
+            codice = int(f.read().strip() or "1")
+    except (OSError, ValueError):
+        return None, ""
+    try:
+        with open(HELPER_LOG) as f:
+            log = f.read()[-600:].strip()
+    except OSError:
+        log = ""
+    return codice, log
+
+
 def _aggiorna_updater():
-    """Ricrea anche l'updater (nuovo codice e ambiente riletto da .env). Lo fa un container a parte, perché l'updater
-    non può sostituire sé stesso mentre è in esecuzione."""
+    """Sostituisce il container updater con l'immagine appena costruita. Lo fa un container di servizio (stessa immagine
+    nuova), perché un processo non può ricreare il proprio container; l'esito viene scritto su disco e letto sia da
+    questo processo (se sopravvive = sostituzione fallita) sia dal nuovo updater all'avvio (_riprendi)."""
     if LOCALE:
         return
-    deploy_dir = os.path.join(PROJECT_DIR, "deploy")
-    _run(["docker", "run", "-d", "--rm", "-v", "/var/run/docker.sock:/var/run/docker.sock", "-v", f"{PROJECT_DIR}:{PROJECT_DIR}",
-          "-w", deploy_dir, "docker:27-cli", "sh", "-c", "sleep 5; docker compose --env-file .env up -d --build --no-deps updater"], check=False)
+    _set(fase="Riavvio dell'updater con il nuovo codice…", handoff=True)
+    for p in (HELPER_EXIT, HELPER_LOG):
+        if os.path.exists(p):
+            os.remove(p)
+    _run(["docker", "rm", "-f", HELPER], check=False)
+    _run([*DC, "run", "-d", "--rm", "--no-deps", "--name", HELPER, "-w", DEPLOY_DIR, "updater", "sh", "-c",
+          f"docker compose --env-file .env up -d --no-deps --force-recreate updater > {HELPER_LOG} 2>&1; echo $? > {HELPER_EXIT}"],
+         cwd=DEPLOY_DIR, env=_env_compose(""))
+    for _ in range(120):  # fino a 4 minuti
+        codice, log = _leggi_helper()
+        if codice is not None:
+            if codice != 0:
+                raise RuntimeError(f"ricreazione del container updater fallita (codice {codice}): {log}")
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError("ricreazione del container updater: nessun esito dopo 4 minuti (vedi backups/updater-helper.log)")
+    time.sleep(30)  # se il container fosse stato ricreato questo processo sarebbe già terminato
+    raise RuntimeError("il container updater non è stato sostituito: è ancora in esecuzione il vecchio codice")
+
+
+def _completa_handoff():
+    """Eseguito dal NUOVO updater all'avvio, se l'aggiornamento era in fase di riavvio: esito + controlli finali."""
+    try:
+        for _ in range(60):
+            codice, log = _leggi_helper()
+            if codice is not None:
+                break
+            time.sleep(2)
+        if codice is None:
+            raise RuntimeError("esito della ricreazione dell'updater non trovato (vedi backups/updater-helper.log)")
+        if codice != 0:
+            raise RuntimeError(f"ricreazione del container updater fallita (codice {codice}): {log}")
+        problemi = verifica_updater()
+        if problemi:
+            raise RuntimeError("Verifica dopo l'aggiornamento NON superata: " + "; ".join(problemi))
+        _verifica_domini()
+        _set(stato="done", handoff=False, fase="Aggiornamento completato e verificato (updater, frontend, domini)",
+             terminato=datetime.now(timezone.utc).isoformat())
+        _log("aggiornamento completato: updater sostituito e verificato")
+    except Exception as e:
+        _log(f"ERRORE: {e}")
+        _set(stato="error", handoff=False, errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
+
+
+def _riprendi():
+    try:
+        with open(RUN_FILE) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        return
+    with _lock:
+        _state.update(st)
+    if st.get("stato") != "running":
+        return
+    if st.get("handoff") and not LOCALE:
+        return threading.Thread(target=_completa_handoff, daemon=True).start()
+    _set(stato="error", errore="aggiornamento interrotto: l'updater si è riavviato prima della fine", fase="",
+         terminato=datetime.now(timezone.utc).isoformat())
 
 
 def do_update():
     try:
-        _set(stato="running", errore="", iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
+        _set(stato="running", errore="", verifica="", handoff=False, iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
         prev_hash = _run(["git", "rev-parse", "HEAD"])
         backup = _backup_db(prev_hash[:7])
         _save_prev({"precedente": _commit_info(prev_hash), "backup": backup})
@@ -228,11 +354,11 @@ def do_update():
         _run(["git", "fetch", "origin", BRANCH])
         _run(["git", "reset", "--hard", f"origin/{BRANCH}"])
         _rebuild()
+        _aggiorna_updater()  # in Docker non ritorna: il processo viene sostituito, il nuovo updater chiude l'aggiornamento
         _set(stato="done", fase="Aggiornamento completato", terminato=datetime.now(timezone.utc).isoformat())
-        _aggiorna_updater()
     except Exception as e:
         _log(f"ERRORE: {e}")
-        _set(stato="error", errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
+        _set(stato="error", handoff=False, errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
 
 
 def _restore_db(name):
@@ -249,16 +375,17 @@ def do_rollback():
         prev = _load_prev()
         if not prev.get("precedente"):
             raise RuntimeError("Nessuna versione precedente registrata")
-        _set(stato="running", errore="", iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
+        _set(stato="running", errore="", verifica="", handoff=False, iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
         _set(fase=f"Ripristino versione {prev['precedente']['hash']}…")
         _run(["git", "reset", "--hard", prev["precedente"]["hash"]])
         if prev.get("backup") and os.path.exists(os.path.join(DEPLOY_DIR, "backups", prev["backup"])):
             _restore_db(prev["backup"])
         _rebuild()
+        _aggiorna_updater()
         _set(stato="done", fase="Versione precedente ripristinata (programma e database)", terminato=datetime.now(timezone.utc).isoformat())
     except Exception as e:
         _log(f"ERRORE rollback: {e}")
-        _set(stato="error", errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
+        _set(stato="error", handoff=False, errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
 
 
 def _start(fn):
@@ -302,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/verifica":
             if LOCALE:
                 return self._send(200, {"ok": True, "problemi": [], "nota": "installazione senza Docker: nessun controllo dei domini"})
-            problemi = verifica_domini()
+            problemi = verifica_updater() + verifica_domini()
             return self._send(200, {"ok": not problemi, "problemi": problemi})
         self._send(404, {"detail": "not found"})
 
@@ -324,4 +451,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     subprocess.run(["git", "config", "--global", "--add", "safe.directory", "*"], check=False)
     _log("updater avviato")
+    _riprendi()
     HTTPServer(("127.0.0.1" if LOCALE else "0.0.0.0", int(os.environ.get("UPDATER_PORT", "9000"))), Handler).serve_forever()

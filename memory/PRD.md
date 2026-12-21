@@ -1396,3 +1396,9 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Test: `python3 deploy/updater/test_updater.py` 9/9. `caddy adapt` reale con APP_DOMAIN giusto/sbagliato conferma host e :8080.
 - Da fare una volta sul server: `docker compose --env-file .env up -d --build --force-recreate updater frontend`.
 
+
+## 2026-12-21 — Updater in esecuzione diverso dal repository (sostituzione verificata)
+- Causa: `SERVICES` conteneva solo backend e frontend, quindi l'immagine dell'updater non veniva mai ricostruita. Il vecchio `_aggiorna_updater` (docker run -d, check=False, dopo "done") non c'era nel container e comunque ignorava gli errori. Il servizio updater aveva `env_file: .env` → APP_DOMAIN vecchio congelato.
+- Correzione: compose updater senza env_file (solo le variabili necessarie). `_rebuild` = build di backend, frontend e updater, poi `up --force-recreate` di backend e frontend, poi controlli. `_aggiorna_updater` = `docker compose run` di un container di servizio che scrive l'esito su `backups/updater-helper.exit`: se il vecchio processo sopravvive o il codice è ≠0 → errore. Stato persistito in `backups/updater-run.json`. All'avvio `_riprendi`/`_completa_handoff`: sha256 di /srv/updater.py uguale a quello del repo, poi `verifica_compose` (config json, build arg, env dell'updater) e i controlli su domini/Caddy/HTTP → done oppure error con causa.
+- Script: `deploy/ripara-updater.sh` (una tantum, env -i), `deploy/verifica-domini.sh` (anche hash dell'updater). Test 25/25 con docker simulato. Docker reale non disponibile nel preview.
+

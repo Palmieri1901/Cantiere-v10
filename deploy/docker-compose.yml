@@ -28,9 +28,14 @@ services:
       context: ..
       dockerfile: deploy/updater/Dockerfile
     restart: unless-stopped
-    env_file: .env
+    # Solo le variabili dell'updater (niente env_file): DOMAIN/APP_DOMAIN/FRONTEND_URL non devono mai finire qui,
+    # altrimenti restano congelate e sovrascrivono deploy/.env nei docker compose lanciati dall'updater.
     environment:
       PROJECT_DIR: ${PROJECT_DIR}
+      UPDATER_TOKEN: ${UPDATER_TOKEN}
+      UPDATE_BRANCH: ${UPDATE_BRANCH:-main}
+      UPDATE_REPO: ${UPDATE_REPO:-}
+      DB_NAME: ${DB_NAME:-portomare}
     volumes:
       - ${PROJECT_DIR}:${PROJECT_DIR}
       - /var/run/docker.sock:/var/run/docker.sock

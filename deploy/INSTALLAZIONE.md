@@ -93,8 +93,9 @@ Nota: senza HTTPS la fotocamera del telefono nella PWA non è disponibile (limit
 Il sorgente Flutter è in `mobile_android/` (vedi `mobile_android/README.md`); le API usate sono documentate in `docs/API_MOBILE.md`.
 
 ## 8. Domini e verifica dopo l'aggiornamento
-- `DOMAIN` e `APP_DOMAIN` si leggono **solo** da `deploy/.env`. L'updater lancia `docker compose --env-file .env` con un ambiente pulito, così i valori vecchi rimasti nel suo container non possono più sovrascrivere `.env`.
-- Alla fine di ogni aggiornamento l'updater controlla che il frontend abbia ricevuto `DOMAIN`/`APP_DOMAIN` come in `.env`, che Caddy abbia attivato entrambi i siti (nessun sito su `:8080`) e che i due domini carichino l'app. Se un controllo non passa, l'aggiornamento viene segnato **in errore** con il motivo. Poi l'updater si ricrea da solo per caricare il nuovo codice.
-- Controllo a mano: `cd deploy && bash verifica-domini.sh` (esce con un errore se qualcosa non va). Dal gestionale: `GET /api/aggiornamenti/verifica`.
-- **Una sola volta**, sui server che hanno ancora il vecchio updater: `cd deploy && docker compose --env-file .env up -d --build --force-recreate updater frontend`, poi `bash verifica-domini.sh`.
+- `DOMAIN` e `APP_DOMAIN` si leggono **solo** da `deploy/.env`. Il servizio updater non carica più `.env` (riceve solo `PROJECT_DIR`, `UPDATER_TOKEN`, `UPDATE_BRANCH`, `UPDATE_REPO`, `DB_NAME`). Ogni `docker compose` che lancia usa `--env-file .env` e un ambiente pulito.
+- Sequenza di un aggiornamento: backup → `git reset` → build di backend, frontend **e updater** → ricreazione di backend e frontend (`--force-recreate`) → controlli → sostituzione dell'updater con un container di servizio (`docker compose run`). Il nuovo updater, all'avvio, legge l'esito della sostituzione, confronta il proprio codice con `deploy/updater/updater.py` (sha256) e ripete i controlli. Solo allora l'aggiornamento risulta completato.
+- I controlli sono: `APP_DOMAIN`/`DOMAIN` risolti da compose uguali a `.env` (anche l'argomento di build del frontend), le variabili ricevute dal container frontend, i siti caricati da Caddy (nessuno su `:8080`) e la risposta HTTP di entrambi i domini. Se un controllo o la sostituzione dell'updater fallisce, l'aggiornamento viene dichiarato **fallito** e il motivo compare nella pagina Aggiornamenti.
+- Controllo a mano: `cd deploy && bash verifica-domini.sh`. Dal gestionale: `GET /api/aggiornamenti/verifica`. Test: `python3 deploy/updater/test_updater.py`.
+- **Una sola volta**, sui server con il vecchio updater (che non può correggersi da solo): `cd deploy && bash ripara-updater.sh`.
 
