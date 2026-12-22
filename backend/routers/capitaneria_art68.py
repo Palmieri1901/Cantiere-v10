@@ -373,6 +373,10 @@ def _campi_v2(c: dict) -> dict:
     return v
 
 
+# Caselle in cui la scritta può crescere fino a riempire lo spazio (corpo massimo in pt)
+ADATTA = {"partita iva o codice fiscale società / ditta": 11.5, "codice fiscale": 11.5}
+
+
 def _pdf_v2(c: dict, timbro: Optional[bytes], appiattito: bool) -> bytes:
     """Compila il PDF ufficiale: resta modificabile (campi digitali) oppure appiattito per l'archivio annuale."""
     from pypdf import PdfReader, PdfWriter
@@ -401,7 +405,7 @@ def _pdf_v2(c: dict, timbro: Optional[bytes], appiattito: bool) -> bytes:
             if nome in testi and r is not None and float(r[3]) - float(r[1]) < 25:
                 larghezza = float(r[2]) - float(r[0]) - 5
                 testo_w = stringWidth(str(testi[nome]), "Helvetica", 1) or 1
-                corpo = max(4.5, min(9.0, larghezza / testo_w))
+                corpo = max(4.5, min(ADATTA.get(nome, 9.0), larghezza / testo_w))
                 a[NameObject("/DA")] = TextStringObject(f"/Helv {corpo:.1f} Tf 0 g")
     for p in w.pages:
         w.update_page_form_field_values(p, testi, auto_regenerate=False, flatten=appiattito)

@@ -1406,6 +1406,6 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Il PDF caricato "Modulo EX ART 68.pdf" è identico a `backend/assets/art68_modello.pdf` (sha256 6350773f…): nessuna sostituzione necessaria.
 - Precompilazione: «Nuova comunicazione» prende i dati dell'ultima e completa i campi vuoti con la scheda del cantiere (email, telefono, P.IVA, sede).
 - Bug corretto nel PDF appiattito: i radio «titolare/legale rappresentante» e «inizio/rinnovo» uscivano entrambi pieni o vuoti (pypdf riusa lo stesso nome XObject per i widget dello stesso campo). Ora caselle e radio vengono appiattiti a mano con un nome univoco. Verificato con il PDF renderizzato.
-- Scritte adattate alla casella: nei campi su una riga il corpo del testo scende da 9 pt (minimo 4,5) finché la scritta entra nella larghezza (via/piazza, codice fiscale, P.IVA, provincia…), sia nel PDF da archivio sia in quello modificabile.
+- Scritte adattate alla casella: nei campi su una riga il corpo del testo scende da 9 pt (minimo 4,5) finché la scritta entra nella larghezza (via/piazza, codice fiscale, P.IVA, provincia…), sia nel PDF da archivio sia in quello modificabile. Nelle caselle P.IVA/CF e codice fiscale la scritta può anche crescere fino a 11,5 pt per riempire lo spazio.
 
 
