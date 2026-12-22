@@ -381,7 +381,7 @@ def _pdf_v2(c: dict, timbro: Optional[bytes], appiattito: bool) -> bytes:
 
     w = PdfWriter(clone_from=MODELLO_V2)
     campi = {k: val for k, val in _campi_v2(c).items() if val}
-    from pypdf.generic import NameObject
+    from pypdf.generic import NameObject, TextStringObject
     pulsanti = {k: v for k, v in campi.items() if str(v).startswith("/")}
     for p in w.pages:  # stato di caselle e pulsanti (impostato a mano: pypdf appiattisce i radio con lo stesso nome XObject)
         for a in p.get("/Annots") or []:
@@ -393,6 +393,16 @@ def _pdf_v2(c: dict, timbro: Optional[bytes], appiattito: bool) -> bytes:
                 a[NameObject("/AS")] = NameObject(pulsanti[nome] if pulsanti[nome] in stati else "/Off")
                 (par.get_object() if par and not a.get("/T") else a)[NameObject("/V")] = NameObject(pulsanti[nome])
     testi = {k: v for k, v in campi.items() if k not in pulsanti}
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    for p in w.pages:  # scritta ridotta quanto basta per stare nella casella (campi su una riga)
+        for a in p.get("/Annots") or []:
+            a = a.get_object()
+            nome, r = a.get("/T"), a.get("/Rect")
+            if nome in testi and r is not None and float(r[3]) - float(r[1]) < 25:
+                larghezza = float(r[2]) - float(r[0]) - 5
+                testo_w = stringWidth(str(testi[nome]), "Helvetica", 1) or 1
+                corpo = max(4.5, min(9.0, larghezza / testo_w))
+                a[NameObject("/DA")] = TextStringObject(f"/Helv {corpo:.1f} Tf 0 g")
     for p in w.pages:
         w.update_page_form_field_values(p, testi, auto_regenerate=False, flatten=appiattito)
         if appiattito:
