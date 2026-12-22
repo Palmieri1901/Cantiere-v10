@@ -381,17 +381,32 @@ def _pdf_v2(c: dict, timbro: Optional[bytes], appiattito: bool) -> bytes:
 
     w = PdfWriter(clone_from=MODELLO_V2)
     campi = {k: val for k, val in _campi_v2(c).items() if val}
-    for p in w.pages:
-        w.update_page_form_field_values(p, campi, auto_regenerate=False, flatten=appiattito)
     from pypdf.generic import NameObject
-    for p in w.pages:
+    pulsanti = {k: v for k, v in campi.items() if str(v).startswith("/")}
+    for p in w.pages:  # stato di caselle e pulsanti (impostato a mano: pypdf appiattisce i radio con lo stesso nome XObject)
         for a in p.get("/Annots") or []:
             a = a.get_object()
             par = a.get("/Parent")
             nome = a.get("/T") or (par.get_object().get("/T") if par else None)
-            if nome in campi and str(campi[nome]).startswith("/") and "/AP" in a:
+            if nome in pulsanti and "/AP" in a:
                 stati = list(a["/AP"].get("/N", {}).keys())
-                a[NameObject("/AS")] = NameObject(campi[nome] if campi[nome] in stati else "/Off")
+                a[NameObject("/AS")] = NameObject(pulsanti[nome] if pulsanti[nome] in stati else "/Off")
+                (par.get_object() if par and not a.get("/T") else a)[NameObject("/V")] = NameObject(pulsanti[nome])
+    testi = {k: v for k, v in campi.items() if k not in pulsanti}
+    for p in w.pages:
+        w.update_page_form_field_values(p, testi, auto_regenerate=False, flatten=appiattito)
+        if appiattito:
+            for i, a in enumerate(p.get("/Annots") or []):
+                a = a.get_object()
+                par = a.get("/Parent")
+                ft = a.get("/FT") or (par.get_object().get("/FT") if par else None)
+                n = (a.get("/AP") or {}).get("/N")
+                if ft == "/Btn" and n is not None:
+                    n = n.get_object()
+                    s = n.get(a.get("/AS", "/Off")) if "/Type" not in n else n
+                    if s is not None:
+                        r = a["/Rect"]
+                        w._add_apstream_object(p, s.get_object(), f"Btn{i}", float(r[0]), float(r[1]))
     if appiattito:
         w.remove_annotations(subtypes="/Widget")
         w._root_object.pop("/AcroForm", None)

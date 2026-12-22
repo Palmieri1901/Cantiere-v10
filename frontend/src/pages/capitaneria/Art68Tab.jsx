@@ -35,10 +35,13 @@ export default function Art68Tab() {
     const oggi = new Date();
     const anno = String(oggi.getFullYear() + (oggi.getMonth() === 11 ? 1 : 0));
     const [u, c] = await Promise.all([api.get("/capitaneria/art68/ultima"), api.get("/cantiere")]).catch(() => [{ data: {} }, { data: {} }]);
-    const base = u.data?.id ? ripulisci(u.data) : {
+    const cantiere = {
       qualita: "titolare", societa: c.data?.nome || "", piva_cf: c.data?.piva || "", telefono: c.data?.telefono || "", email: c.data?.email || "",
       sede_legale: c.data?.citta || "", sede_prov: c.data?.provincia || "", sede_via: c.data?.indirizzo || "", luogo: c.data?.citta || "", con_timbro: true,
     };
+    // Dati dell'ultima comunicazione; quelli rimasti vuoti si completano dalla scheda del cantiere
+    const ultima = u.data?.id ? Object.fromEntries(Object.entries(ripulisci(u.data)).filter(([, v]) => v !== "" && v != null)) : {};
+    const base = { ...cantiere, ...ultima };
     setEditing(v2({ ...base, data: OGGI(), valida_anno: anno, data_inizio: `${anno}-01-01` }));
   };
   const salva = async () => {

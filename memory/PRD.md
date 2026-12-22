@@ -1402,3 +1402,9 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Correzione: compose updater senza env_file (solo le variabili necessarie). `_rebuild` = build di backend, frontend e updater, poi `up --force-recreate` di backend e frontend, poi controlli. `_aggiorna_updater` = `docker compose run` di un container di servizio che scrive l'esito su `backups/updater-helper.exit`: se il vecchio processo sopravvive o il codice è ≠0 → errore. Stato persistito in `backups/updater-run.json`. All'avvio `_riprendi`/`_completa_handoff`: sha256 di /srv/updater.py uguale a quello del repo, poi `verifica_compose` (config json, build arg, env dell'updater) e i controlli su domini/Caddy/HTTP → done oppure error con causa.
 - Script: `deploy/ripara-updater.sh` (una tantum, env -i), `deploy/verifica-domini.sh` (anche hash dell'updater). Test 25/25 con docker simulato. Docker reale non disponibile nel preview.
 
+## 2026-12-22 — Modulo art. 68 (SCIA): file caricato e precompilazione
+- Il PDF caricato "Modulo EX ART 68.pdf" è identico a `backend/assets/art68_modello.pdf` (sha256 6350773f…): nessuna sostituzione necessaria.
+- Precompilazione: «Nuova comunicazione» prende i dati dell'ultima e completa i campi vuoti con la scheda del cantiere (email, telefono, P.IVA, sede).
+- Bug corretto nel PDF appiattito: i radio «titolare/legale rappresentante» e «inizio/rinnovo» uscivano entrambi pieni o vuoti (pypdf riusa lo stesso nome XObject per i widget dello stesso campo). Ora caselle e radio vengono appiattiti a mano con un nome univoco. Verificato con il PDF renderizzato.
+
+
