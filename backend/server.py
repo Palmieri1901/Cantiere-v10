@@ -114,6 +114,18 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def _no_cache_api(request, call_next):
+    """Dati e PDF generati al volo non devono restare in cache (Cloudflare mette in cache per estensione, es. .pdf)."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/") and "cache-control" not in response.headers \
+            and not response.headers.get("content-type", "").startswith("image/"):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+
+@app.middleware("http")
 async def _cestino_middleware(request, call_next):
     """Per ogni DELETE salva i documenti eliminati: l'header X-Cestino permette di annullare."""
     if request.method != "DELETE" or not request.url.path.startswith("/api/"):

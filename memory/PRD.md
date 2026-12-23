@@ -1409,3 +1409,8 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Scritte adattate alla casella: nei campi su una riga il corpo del testo scende da 9 pt (minimo 4,5) finché la scritta entra nella larghezza (via/piazza, codice fiscale, P.IVA, provincia…), sia nel PDF da archivio sia in quello modificabile. Nelle caselle P.IVA/CF e codice fiscale la scritta può anche crescere fino a 11,5 pt per riempire lo spazio.
 
 
+## 2026-12-23 — Stima dei costi PDF (lavorazioni esterne) non aggiornata
+- Nel preview non si riproduce: dopo la modifica di un lavoro (PUT /lavori) il PDF `/api/esterni/{id}/conto.pdf` riporta subito i nuovi valori (verificato con il cliente TEST_Stima, poi eliminato). Causa probabile sul server: URL che finiscono in `.pdf`, senza Cache-Control, messi in cache da Cloudflare/browser.
+- Correzione: middleware `_no_cache_api` in server.py (`Cache-Control: no-store` su tutte le risposte /api non immagine, se non già impostato) e `_ts=<ora>` aggiunto in `openBlob` (pages/ddt/common.jsx) a ogni GET di PDF.
+
+

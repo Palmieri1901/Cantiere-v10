@@ -24,7 +24,9 @@ export const ddtPayload = (f) => ({
 });
 
 export const openBlob = async (api, method, url, body, setUrl, setOpen) => {
-  const res = method === "post" ? await api.post(url, body, { responseType: "blob" }) : await api.get(url, { responseType: "blob" });
+  // _ts evita copie vecchie del PDF in cache (browser o Cloudflare)
+  const fresh = `${url}${url.includes("?") ? "&" : "?"}_ts=${Date.now()}`;
+  const res = method === "post" ? await api.post(url, body, { responseType: "blob" }) : await api.get(fresh, { responseType: "blob" });
   const u = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
   setUrl((old) => { if (old) URL.revokeObjectURL(old); return u; });
   setOpen(true);
