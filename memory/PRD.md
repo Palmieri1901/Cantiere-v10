@@ -1445,4 +1445,10 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - `ricostruisci.sh`: `riprova()` (4 tentativi, pause di 15, 30 e 60 s) per pip e yarn install; yarn install saltato se package.json e yarn.lock sono invariati dall'ultima installazione riuscita (impronta in `node_modules/.geb-dipendenze`); `--frozen-lockfile` solo se esiste yarn.lock; pip `--disable-pip-version-check`.
 - `updater.py` `_sintesi()`: nel messaggio d'errore solo le righe di errore vere (al massimo 5); il log completo resta nel file di log. Test 47/47.
 
+## 2026-12-24 — PC: messaggio d'errore incompleto e updater mai riavviato
+- Il messaggio mostrava solo la nota di pip: `_run` usava stderr se non vuoto e scartava stdout, dove c'era l'errore vero. Ora `_sintesi(stdout + stderr)`.
+- Sul PC (LOCALE) il servizio updater non veniva mai riavviato: girava sempre il codice vecchio. Ora `CODICE_AVVIO` è l'impronta presa all'avvio; `_aggiorna_updater` in LOCALE, se il file su disco è cambiato, chiude l'aggiornamento e fa `os._exit(0)` dopo 3 s (systemd lo riavvia con Restart=always). `ricostruisci.sh` programma anche `systemd-run --on-active=15 systemctl restart gebnautica-updater.service`. `/verifica` in LOCALE controlla l'updater e restituisce una `nota`, mostrata nell'interfaccia.
+- Corretta anche una f-string non valida in Python 3.11 (il PC usa 3.11). Test 51/51.
+
+
 

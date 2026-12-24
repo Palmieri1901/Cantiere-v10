@@ -279,6 +279,25 @@ rumore = ("[notice] A new release of pip is available: 26.3 -> 26.3.1 " + "warni
 s = u._sintesi(rumore)
 ok("errore di yarn estratto dagli avvisi", s.startswith("error Received malformed response") and "warning" not in s and len(s) < 300, s)
 ok("senza righe di errore: ultime righe", u._sintesi("a\nb\nc") == "a | b | c")
+ok("errore su stdout non coperto dalla nota di pip su stderr",
+   "yarn build fallita" in u._sintesi("== Frontend\nerror yarn build fallita\n\n[notice] A new release of pip is available"))
+
+# --- PC senza Docker: il servizio updater si riavvia se il codice su disco \u00e8 cambiato ---
+u.LOCALE, timer = True, []
+u.threading.Timer = lambda s, f: type("T", (), {"start": lambda self: timer.append(s)})()
+orig_src = u.SOURCE
+u.SOURCE = os.path.join(tmp, "updater_nuovo.py")
+with open(u.SOURCE, "w") as f:
+    f.write("# nuovo codice\n")
+u._state.clear()
+u._aggiorna_updater()
+ok("PC: codice cambiato \u2192 aggiornamento chiuso e riavvio programmato", timer == [3] and u._state.get("stato") == "done")
+ok("PC: verifica segnala updater non riavviato", any("gebnautica-updater non \u00e8 stato riavviato" in p for p in u.verifica_updater()))
+u.SOURCE = orig_src
+timer.clear()
+u._aggiorna_updater()
+ok("PC: codice invariato \u2192 nessun riavvio", timer == [] and u.verifica_updater() == [])
+u.LOCALE = False
 
 print(f"\nRISULTATO: {sum(ESITI)}/{len(ESITI)} superati")
 shutil.rmtree(tmp)

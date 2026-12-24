@@ -44,4 +44,9 @@ fi
 
 echo "== Riavvio servizi: ${PC_SERVICES:-nessuno}"
 for s in ${PC_SERVICES:-}; do systemctl restart "$s"; done
+# Anche l'updater deve girare col codice appena scaricato: riavvio programmato fuori dal suo processo (che sta eseguendo questo script)
+if command -v systemd-run >/dev/null 2>&1 && systemctl cat gebnautica-updater.service >/dev/null 2>&1; then
+  systemd-run --quiet --on-active=15 --unit="geb-riavvio-updater-$(date +%s)" systemctl restart gebnautica-updater.service \
+    && echo "== Updater: riavvio tra 15 s con il nuovo codice" || echo "== Updater: riavvio programmato non riuscito (riavvialo a mano)" >&2
+fi
 echo "== Fatto"

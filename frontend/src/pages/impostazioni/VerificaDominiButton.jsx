@@ -33,7 +33,7 @@ export function VerificaDominiButton({ onDone }) {
       </Button>
       {esito?.ok && (
         <p className="text-xs text-emerald-700 mt-2 flex items-center gap-1" data-testid="verifica-domini-ok">
-          <CheckCircle2 className="w-3.5 h-3.5" /> Tutto a posto: updater allineato, gestionale e app dipendenti configurati e raggiungibili
+          <CheckCircle2 className="w-3.5 h-3.5" /> {esito.nota ? `Tutto a posto: ${esito.nota}` : "Tutto a posto: updater allineato, gestionale e app dipendenti configurati e raggiungibili"}
         </p>
       )}
       {(esito?.problemi || []).map((p) => (

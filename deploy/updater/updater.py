@@ -37,7 +37,8 @@ def _run(cmd, cwd=PROJECT_DIR, check=True, env=None):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
     _log(f"$ {' '.join(cmd)}\n{r.stdout}{r.stderr}")
     if check and r.returncode != 0:
-        raise RuntimeError(f"{' '.join(cmd)} → {_sintesi(r.stderr.strip() or r.stdout.strip())}")
+        uscita = (r.stdout or "") + "\n" + (r.stderr or "")
+        raise RuntimeError(f"{' '.join(cmd)} → {_sintesi(uscita.strip())}")
     return r.stdout.strip()
 
 
@@ -134,6 +135,9 @@ def _sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+CODICE_AVVIO = _sha256(os.path.abspath(__file__))  # codice davvero in esecuzione (sul PC il file su disco cambia col git reset)
+
+
 def _env_file() -> dict:
     """Valori ATTUALI di deploy/.env (riletti a ogni uso: l'ambiente dell'updater è fermo a quando è stato creato)."""
     out = {}
@@ -170,12 +174,13 @@ def _rebuild():
 def verifica_updater() -> list:
     """Il codice in esecuzione deve essere identico a deploy/updater/updater.py del repository."""
     try:
-        attivo, repo = _sha256(os.path.abspath(__file__)), _sha256(SOURCE)
+        attivo, repo = CODICE_AVVIO, _sha256(SOURCE)
     except OSError as e:
         return [f"impossibile confrontare l'updater con il repository: {e}"]
     if attivo != repo:
+        dove = "il servizio gebnautica-updater non è stato riavviato" if LOCALE else "il container updater non è stato ricostruito"
         return [f"l'updater in esecuzione (sha256 {attivo[:12]}…) non corrisponde a deploy/updater/updater.py del repository "
-                f"(sha256 {repo[:12]}…): il container updater non è stato ricostruito"]
+                f"(sha256 {repo[:12]}…): {dove}"]
     return []
 
 
@@ -357,6 +362,10 @@ def _aggiorna_updater():
     nuova), perché un processo non può ricreare il proprio container; l'esito viene scritto su disco e letto sia da
     questo processo (se sopravvive = sostituzione fallita) sia dal nuovo updater all'avvio (_riprendi)."""
     if LOCALE:
+        if CODICE_AVVIO != _sha256(SOURCE):  # PC: systemd (Restart=always) riavvia il servizio col nuovo codice
+            _log("updater: nuovo codice su disco, riavvio del servizio gebnautica-updater")
+            _set(stato="done", fase="Aggiornamento completato", terminato=datetime.now(timezone.utc).isoformat())
+            threading.Timer(3, lambda: os._exit(0)).start()
         return
     _set(fase="Riavvio dell'updater con il nuovo codice…", handoff=True)
     for p in (HELPER_EXIT, HELPER_LOG):
@@ -520,7 +529,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"log": "".join(lines)})
         if self.path == "/verifica":
             if LOCALE:
-                return self._send(200, {"ok": True, "problemi": [], "nota": "installazione senza Docker: nessun controllo dei domini"})
+                problemi = verifica_updater()
+                return self._send(200, {"ok": not problemi, "problemi": problemi, "avvisi": [],
+                                        "nota": "installazione senza Docker: controllato l'updater (i domini non si verificano sul PC)"})
             avvisi = []
             problemi = verifica_updater() + verifica_domini(avvisi, attesa_caddy=60)  # sotto il limite di 100 s di Cloudflare
             _esito_verifica_manuale(problemi, avvisi)
