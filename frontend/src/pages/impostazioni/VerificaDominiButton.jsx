@@ -41,6 +41,14 @@ export function VerificaDominiButton({ onDone }) {
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {p}
         </p>
       ))}
+      {(esito?.problemi || []).some((p) => p.includes("non corrisponde") || p === VECCHIO_UPDATER) && (
+        <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs space-y-1.5" data-testid="verifica-ripara-updater">
+          <p className="font-medium text-destructive">Sul server gira ancora l'updater vecchio: «Aggiorna ora» non può sostituirlo, perché è proprio quel codice che si blocca.</p>
+          <p>Una sola volta, dal terminale del server (nella cartella del programma):</p>
+          <pre className="bg-muted rounded px-2 py-1.5 font-mono-num overflow-x-auto select-all" data-testid="verifica-comando-ripara">cd deploy && bash ripara-updater.sh</pre>
+          <p>Al termine deve comparire «OK»; poi premi di nuovo «Verifica ora domini e updater». Dagli aggiornamenti successivi basterà «Aggiorna ora».</p>
+        </div>
+      )}
       {(esito?.avvisi || []).map((a) => (
         <p key={a} className="text-xs text-amber-700 mt-1.5 flex items-start gap-1" data-testid="verifica-domini-avviso">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {a}
