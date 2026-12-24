@@ -44,7 +44,7 @@ async def log():
 @router.get("/verifica")
 async def verifica():
     """Controllo dei due domini (frontend, Caddy, risposta HTTP) eseguito dall'updater."""
-    return await _call("GET", "/verifica", timeout=90) or {"ok": False, "problemi": ["servizio aggiornamenti non raggiungibile"]}
+    return await _call("GET", "/verifica", timeout=150) or {"ok": False, "problemi": ["servizio aggiornamenti non raggiungibile"]}
 
 
 @router.post("/avvia")

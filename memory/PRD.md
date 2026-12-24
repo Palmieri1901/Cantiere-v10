@@ -1419,5 +1419,11 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Causa: `wget http://localhost:2019/config/` con risposta Connection refused (API momentaneamente non disponibile) → output vuoto → la regex non trovava host → «siti assenti».
 - Correzione (`updater.py`): `caddy_config()` riprova a intervalli crescenti (1, 2, 4, 8, poi 15 s) fino a 90 s, con timeout di 10 s per tentativo, e distingue `ok` / `non_disponibile` / `json_non_valido`. `caddy_host()` legge il JSON in modo strutturato (server, listen, route e subroute). Se l'API non risponde i siti non vengono dati per assenti: se entrambi i domini rispondono HTTP 200 con l'app c'è solo un **avviso**, altrimenti un errore. Restano i controlli su .env, risoluzione di compose, frontend, host realmente mancanti e :8080. Errori di verifica di tipo `VerificaFallita` (`errore_tipo=verifica`). `GET /verifica` superato chiude un vecchio errore di verifica in updater-run.json (anche nel formato del 23/12), mai errori di build, git o backup.
 - `verifica-domini.sh`: stessi tentativi fino a 90 s e parsing JSON con python3. Test con docker finto: ok, lento, giù, json, host mancante.
+
+## 2026-12-24 — Pulsante «Verifica ora domini e updater» (Impostazioni › Aggiornamenti)
+- La card mostrava ancora il vecchio errore «Caddy non ha configurato… siti attivi: nessuno» (aggiornamento a 8464343, 24/12). Nuovo componente `VerificaDominiButton.jsx` che chiama `GET /api/aggiornamenti/verifica` e mostra l'esito (verde), i problemi (rosso) e gli avvisi (giallo). Se l'updater risponde 404 (versione vecchia) indica di lanciare `bash ripara-updater.sh`. Se la verifica passa, l'updater chiude l'errore di verifica e la card si ricarica.
+- La card mostra anche gli `avvisi` salvati. Nella verifica manuale l'attesa dell'API Caddy è di 60 s (sotto il limite di 100 s di Cloudflare); timeout del proxy backend 150 s.
+- Verificato con risposte simulate in Playwright: errore visibile → clic → «Tutto a posto», errore scomparso.
+
 - Test: `python3 deploy/updater/test_updater.py` 42/42.
 

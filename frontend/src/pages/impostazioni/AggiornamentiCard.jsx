@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { DownloadCloud, RefreshCw, CheckCircle2, AlertTriangle, Undo2, Loader2, GitCommitHorizontal } from "lucide-react";
+import { VerificaDominiButton } from "./VerificaDominiButton";
 
 const fmtData = (iso) => iso ? new Date(iso).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" }) : "—";
 
@@ -107,7 +108,9 @@ export default function AggiornamentiCard() {
             {stato?.repo && <span className="block text-xs mt-0.5">Sorgente: {stato.repo.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "")} · ramo {stato.branch}{stato?.remoto?.hash ? ` · ultima su GitHub ${stato.remoto.hash}` : ""}</span>}
           </p>
           {stato?.errore_fetch && <p className="text-xs text-destructive mt-2 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> GitHub non raggiungibile: {stato.errore_fetch}</p>}
-          {stato?.stato === "error" && <p className="text-xs text-destructive mt-2 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Ultimo aggiornamento fallito: {stato.errore}</p>}
+          {stato?.stato === "error" && <p className="text-xs text-destructive mt-2 flex items-center gap-1" data-testid="aggiornamenti-errore"><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Ultimo aggiornamento fallito: {stato.errore}</p>}
+          {stato?.stato !== "error" && (stato?.avvisi || []).map((a) => <p key={a} className="text-xs text-amber-700 mt-2 flex items-center gap-1" data-testid="aggiornamenti-avviso"><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {a}</p>)}
+          <VerificaDominiButton onDone={() => controlla(true)} />
           {n > 0 && (
             <ul className="mt-3 space-y-1.5 border-l-2 border-primary/40 pl-3" data-testid="lista-novita">
               {stato.novita.map((c) => (

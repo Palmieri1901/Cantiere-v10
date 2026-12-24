@@ -505,7 +505,7 @@ class Handler(BaseHTTPRequestHandler):
             if LOCALE:
                 return self._send(200, {"ok": True, "problemi": [], "nota": "installazione senza Docker: nessun controllo dei domini"})
             avvisi = []
-            problemi = verifica_updater() + verifica_domini(avvisi)
+            problemi = verifica_updater() + verifica_domini(avvisi, attesa_caddy=60)  # sotto il limite di 100 s di Cloudflare
             _esito_verifica_manuale(problemi, avvisi)
             return self._send(200, {"ok": not problemi, "problemi": problemi, "avvisi": avvisi})
         self._send(404, {"detail": "not found"})
