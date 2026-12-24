@@ -35,19 +35,26 @@ def _run(cmd, cwd=PROJECT_DIR, check=True, env=None):
     if env is None and cmd[0] == "docker" and not LOCALE:
         env = _env_compose("")  # mai le variabili dell'app ereditate dal container (vedi _env_compose)
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
-    _log(f"$ {' '.join(cmd)}\n{r.stdout}{r.stderr}")
-    if check and r.returncode != 0:
+    _log(f"$ {' '.join(cmd)}  [codice {r.returncode}]\n{r.stdout}{r.stderr}")  # registro completo, sempre
+    if check and r.returncode != 0:  # conta SOLO il codice di uscita: stderr può contenere semplici avvisi
         uscita = (r.stdout or "") + "\n" + (r.stderr or "")
-        raise RuntimeError(f"{' '.join(cmd)} → {_sintesi(uscita.strip())}")
+        raise RuntimeError(f"{' '.join(cmd)} → codice {r.returncode}: {_sintesi(uscita.strip())}")
     return r.stdout.strip()
 
 
+AVVISI = ("[notice]", "warning", "npm warn", "deprecation", "info ", "== ")
+
+
 def _sintesi(testo: str) -> str:
-    """Solo le righe di errore vere (yarn/pip/npm/python), non le centinaia di avvisi: il log completo resta in LOG_FILE."""
+    """Righe utili di un comando FALLITO: prima gli errori veri (yarn/pip/npm/python), mai gli avvisi (pip [notice],
+    warning di yarn). Senza righe di errore: le ultime righe non di avviso. Il log completo resta in LOG_FILE."""
     righe = [x.strip() for x in testo.replace(" warning ", "\nwarning ").replace(" error ", "\nerror ").splitlines() if x.strip()]
     errori = [x for x in righe if x.lower().startswith(("error", "npm err", "fatal", "traceback", "failed", "e:"))
               or "Error:" in x or "ERRORE" in x]
-    scelte = errori[-5:] or righe[-5:]
+    altre = [x for x in righe if not x.lower().startswith(AVVISI)]
+    scelte = errori[-5:] or altre[-5:]
+    if not scelte:
+        return "nessun messaggio d'errore (solo avvisi): vedi il registro deploy/backups/updater.log"
     return " | ".join(scelte)[:1500]
 
 

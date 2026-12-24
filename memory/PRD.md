@@ -1450,5 +1450,12 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Sul PC (LOCALE) il servizio updater non veniva mai riavviato: girava sempre il codice vecchio. Ora `CODICE_AVVIO` è l'impronta presa all'avvio; `_aggiorna_updater` in LOCALE, se il file su disco è cambiato, chiude l'aggiornamento e fa `os._exit(0)` dopo 3 s (systemd lo riavvia con Restart=always). `ricostruisci.sh` programma anche `systemd-run --on-active=15 systemctl restart gebnautica-updater.service`. `/verifica` in LOCALE controlla l'updater e restituisce una `nota`, mostrata nell'interfaccia.
 - Corretta anche una f-string non valida in Python 3.11 (il PC usa 3.11). Test 51/51.
 
+## 2026-12-24 — PC: aggiornamento fermato con il solo «[notice]» di pip
+- L'updater interrompe già solo per codice di uscita ≠ 0. Sul PC lo script usciva con errore senza scrivere la causa, e il vecchio updater mostrava solo stderr, cioè il notice. Causa probabile: con `set -euo pipefail`, `IMPRONTA=$(cat package.json yarn.lock | sha256sum)` fallisce se yarn.lock manca (nel repository non c'è) e lo script termina in silenzio.
+- `ricostruisci.sh`: `trap ERR` che scrive «ERRORE: fase «…»: comando «…» terminato con codice N»; impronta tollerante a yarn.lock assente; `PIP_DISABLE_PIP_VERSION_CHECK=1`; controlli che build/index.html sia stato rigenerato e che i servizi siano `systemctl is-active` dopo il riavvio; errore se il riavvio programmato dell'updater non riesce; `YARN` e `RIPROVA_PAUSA` sovrascrivibili (servono ai test).
+- `updater.py`: `_run` registra sempre il comando, il codice di uscita e l'output completo; il messaggio d'errore contiene «codice N» e `_sintesi` non usa mai gli avvisi ([notice], warning…).
+- Test con Python 3.11: 62/62, compresi pip con notice, errore pip reale, warning su stderr con uscita 0, yarn.lock assente, compilazione fallita e build non rigenerata.
+
+
 
 

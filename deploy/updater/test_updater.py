@@ -5,8 +5,11 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+
+REAL_RUN = subprocess.run  # gli scenari sostituiscono subprocess.run: per i test con comandi veri serve l'originale
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 tmp = tempfile.mkdtemp()
@@ -297,6 +300,80 @@ u.SOURCE = orig_src
 timer.clear()
 u._aggiorna_updater()
 ok("PC: codice invariato \u2192 nessun riavvio", timer == [] and u.verifica_updater() == [])
+u.LOCALE = False
+
+# --- codice di uscita reale: avvisi su stderr non sono errori (comandi veri, non simulati) ---
+u.subprocess.run = REAL_RUN
+u.LOCALE = True
+NOTICE = "[notice] A new release of pip is available: 26.3 -> 26.3.1\n[notice] To update, run: /home/geb/Cantiere-v10/backend/venv/bin/python3.11 -m pip install --upgrade pip"
+try:
+    out = u._run(["bash", "-c", f"echo 'Successfully installed x'; printf '%s\\n' '{NOTICE}' >&2; exit 0"], cwd=tmp)
+    ok("pip riuscito con [notice] su stderr: nessun errore", "Successfully" in out)
+except RuntimeError as e:
+    ok("pip riuscito con [notice] su stderr: nessun errore", False, str(e))
+try:
+    u._run(["bash", "-c", "echo 'compilazione...'; echo 'warning qualcosa di deprecato' >&2; exit 0"], cwd=tmp)
+    ok("comando riuscito con warning su stderr: nessun errore", True)
+except RuntimeError as e:
+    ok("comando riuscito con warning su stderr: nessun errore", False, str(e))
+try:
+    u._run(["bash", "-c", f"echo 'ERROR: Could not find a version that satisfies the requirement fastapi==99.0' >&2; printf '%s\\n' '{NOTICE}' >&2; exit 1"], cwd=tmp)
+    ok("errore pip reale: aggiornamento interrotto", False)
+except RuntimeError as e:
+    m = str(e).split("→", 1)[1]
+    ok("errore pip reale: aggiornamento interrotto con la riga ERROR", "codice 1" in m and "fastapi==99.0" in m and "[notice]" not in m, m)
+try:
+    u._run(["bash", "-c", f"echo '== Frontend'; printf '%s\\n' '{NOTICE}' >&2; exit 2"], cwd=tmp)
+    ok("uscita 2 con solo avvisi: errore", False)
+except RuntimeError as e:
+    m = str(e).split("→", 1)[1]
+    ok("uscita ≠ 0 con solo avvisi: errore con codice, senza spacciare il notice per causa", "codice 2" in m and "[notice]" not in m and "solo avvisi" in m, m)
+with open(u.LOG_FILE) as f:
+    registro = f.read()
+ok("registro completo: comandi, codici e anche gli avvisi", "[codice 1]" in registro and "fastapi==99.0" in registro and "[notice]" in registro)
+
+# --- deploy/pc/ricostruisci.sh vero, con pip/yarn finti ---
+RIC = os.path.join(QUI, "..", "pc", "ricostruisci.sh")
+
+
+def progetto(pip_corpo, yarn_corpo="exit 0", lock=True):
+    p = tempfile.mkdtemp(dir=tmp)
+    os.makedirs(os.path.join(p, "backend"))
+    os.makedirs(os.path.join(p, "frontend"))
+    open(os.path.join(p, "backend", "requirements.txt"), "w").write("fastapi\n")
+    open(os.path.join(p, "frontend", "package.json"), "w").write("{}\n")
+    if lock:
+        open(os.path.join(p, "frontend", "yarn.lock"), "w").write("# lock\n")
+    for nome, corpo in (("pip", pip_corpo), ("yarn", yarn_corpo)):
+        f = os.path.join(p, nome)
+        open(f, "w").write("#!/bin/bash\n" + corpo + "\n")
+        os.chmod(f, 0o755)
+    return p
+
+
+def ricostruisci(p, frontend="1"):
+    env = {"PATH": os.environ["PATH"], "HOME": tmp, "PROJECT_DIR": p, "BACKEND_PIP": os.path.join(p, "pip"),
+           "YARN": os.path.join(p, "yarn"), "FRONTEND_BUILD": frontend, "PC_SERVICES": "", "RIPROVA_PAUSA": "0"}
+    return REAL_RUN(["bash", RIC], capture_output=True, text=True, env=env)
+
+
+BUILD_OK = 'if [ "$1" = build ]; then mkdir -p build && echo "<div id=root>" > build/index.html; fi; echo "warning qualcosa" >&2; exit 0'
+p = progetto(f"printf '%s\\n' '{NOTICE}' >&2; exit 0", BUILD_OK)
+r = ricostruisci(p)
+ok("ricostruisci: pip con [notice] e yarn con warning → completato", r.returncode == 0 and "== Fatto" in r.stdout, r.stdout + r.stderr)
+ok("ricostruisci: frontend compilato e verificato", os.path.exists(os.path.join(p, "frontend", "build", "index.html")) and "Compilazione frontend: completata" in r.stdout)
+p = progetto("echo 'ERROR: No matching distribution found for fastapi' >&2; exit 1")
+r = ricostruisci(p, "0")
+ok("ricostruisci: errore pip reale → codice ≠ 0 con fase e causa", r.returncode != 0 and "No matching distribution" in r.stderr and "fase «Dipendenze backend»" in r.stderr, r.stderr[-400:])
+p = progetto("exit 0", BUILD_OK, lock=False)
+r = ricostruisci(p)
+ok("ricostruisci: yarn.lock assente non è un errore", r.returncode == 0, r.stderr[-400:])
+p = progetto("exit 0", 'if [ "$1" = build ]; then echo "Failed to compile."; exit 1; fi; exit 0')
+r = ricostruisci(p)
+ok("ricostruisci: compilazione fallita → errore con fase", r.returncode != 0 and "fase «Compilazione frontend»" in r.stderr, r.stderr[-400:])
+p = progetto("exit 0", "exit 0")
+r = ricostruisci(p)
+ok("ricostruisci: build/index.html non rigenerato → errore", r.returncode != 0 and "non è stato rigenerato" in r.stderr, r.stderr[-400:])
 u.LOCALE = False
 
 print(f"\nRISULTATO: {sum(ESITI)}/{len(ESITI)} superati")
