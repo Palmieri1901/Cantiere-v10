@@ -1433,3 +1433,10 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Sul server serve UNA volta `bash ripara-updater.sh` (il codice vecchio in esecuzione non può correggersi da solo).
 
 
+
+## 2026-12-24 — Segnalazioni di sincronizzazione obsolete + svuotamento selettivo del cestino
+- Cause: (1) `_invia_file` con file sparito tornava "ok" senza chiudere la segnalazione; (2) `_invia_modifiche` non chiudeva mai le segnalazioni dei file, nemmeno dopo una cancellazione accettata; (3) `_applica_una` con elemento già assente non chiudeva nulla; (4) segnalazioni storiche di elementi ormai inesistenti restavano per sempre; (5) BUG DATI: un documento/file cancellato in locale con una ricezione aperta veniva riscaricato da `_riprova_ricezioni` prima del push → rinasceva e la cancellazione in coda andava persa (dimostrato: test 5b/5c falliscono sul codice precedente).
+- Correzioni sync.py: `_risolti()` (chiude invio+ricezione del solo elemento), `_eliminato_dopo()` (una cancellazione registrata qui con ts ≥ versione in arrivo vince: ultima modifica vince, applicata anche alle cancellazioni), `_pulisci_problemi()` all'inizio e alla fine di ogni giro (solo segnalazioni di INVIO di elementi che qui non esistono più), `store_file` chiude gli avvisi quando il file arriva integro (riparato). Esito "incompleto" calcolato sui problemi ancora aperti a fine giro; `/sync/stato` → `riepilogo {errori, danneggiati, in_attesa}` mostrato in SyncCard.
+- Cestino: `POST /api/cestino/elimina {batch:[...]}` (elimina definitivamente le voci scelte, registrato → si propaga) + CestinoCard con caselle di selezione, «Seleziona tutti», «Elimina definitivamente (N)» con ConfirmDialog.
+- Test: nuovo `tests/sync/test_pulizia_problemi.py` 33/33; `test_sync_completo.py` 24/24; `test_sync_rifiuti.py` 3/3; `test_tre_postazioni.sh` OK. Suite pytest `tests/` su DB isolato: nessuna nuova failure rispetto al codice precedente (≈176 failure preesistenti per login/dati di test non aggiornati).
+

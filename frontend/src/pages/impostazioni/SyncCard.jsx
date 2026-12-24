@@ -10,9 +10,11 @@ const quando = (ts) => (ts ? new Date(ts * 1000).toLocaleString("it-IT") : "mai"
 const ESITI = { ok: "tutto allineato", avvisi: "tutto allineato, tranne i file illeggibili elencati sotto", incompleto: "non completo, si riprova da solo", errore: "interrotto (rete o server), si riprova da solo" };
 
 // Elementi che non è stato possibile sincronizzare, con il motivo (restano finché non vanno a buon fine)
-const ProblemiSync = ({ problemi, totale }) => (
+const ProblemiSync = ({ problemi, totale, riepilogo }) => (
   <div className="sm:col-span-2 mt-2 border border-amber-200 bg-amber-50 rounded-md p-2 text-xs" data-testid="sync-problemi">
-    <div className="font-medium text-amber-900 mb-1">{totale} elementi non sincronizzati</div>
+    <div className="font-medium text-amber-900 mb-1" data-testid="sync-problemi-riepilogo">
+      {riepilogo ? [riepilogo.errori && `${riepilogo.errori} da riprovare`, riepilogo.danneggiati && `${riepilogo.danneggiati} file danneggiati (non trasferibili)`].filter(Boolean).join(" · ") : `${totale} elementi non sincronizzati`}
+    </div>
     {problemi.map((p) => (
       <div key={`${p.direzione}-${p.coll}-${p.doc_id}`} className="py-0.5 break-words" data-testid={`sync-problema-${p.doc_id}`}>
         <span className="font-mono">{p.coll.replace(/\.files$/, " (file)")} · {p.doc_id}</span> — {p.direzione === "invio" ? "invio al server" : "ricezione dal server"}: {p.motivo}
@@ -60,7 +62,7 @@ export default function SyncCard() {
           {s.ultimo_ciclo && <div className="sm:col-span-2 text-xs text-muted-foreground" data-testid="sync-esito">Ultimo giro {quando(s.ultimo_ciclo)}: {ESITI[s.esito] || s.esito}</div>}
           {Math.abs(s.scarto_orologio || 0) >= 60 && <div className="sm:col-span-2 text-amber-700 text-xs" data-testid="sync-scarto-orologio">L'orologio di questo computer è {s.scarto_orologio > 0 ? "indietro" : "avanti"} di {Math.round(Math.abs(s.scarto_orologio) / 60)} minuti rispetto al server: la sincronizzazione lo compensa da sola, ma conviene correggere data e ora del computer.</div>}
           {s.ultimo_errore && <div className="sm:col-span-2 text-amber-700 text-xs" data-testid="sync-errore">{s.esito === "incompleto" ? s.ultimo_errore : `Offline o server non raggiungibile: ${s.ultimo_errore}. Le modifiche restano in coda e partiranno al ritorno della connessione.`}</div>}
-          {s.problemi_totale > 0 && <ProblemiSync problemi={s.problemi} totale={s.problemi_totale} />}
+          {s.problemi_totale > 0 && <ProblemiSync problemi={s.problemi} totale={s.problemi_totale} riepilogo={s.riepilogo} />}
         </div>
       ) : (
         <div className="text-sm text-muted-foreground space-y-2" data-testid="sync-non-configurato">

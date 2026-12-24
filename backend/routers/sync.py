@@ -198,6 +198,8 @@ async def store_file(coll: str, doc_id: str, data: bytes, info: dict, nodo: str 
     if cur is not None:
         if info.get("solo_se_manca") or float(cur.get("_sync_ts") or 0) >= ts:
             return False
+    elif await _eliminato_dopo(coll, doc_id, ts):  # cancellato qui più di recente: non va fatto rinascere
+        return False
     tok = set_origin("sync")
     try:
         if cur is not None:
@@ -210,6 +212,7 @@ async def store_file(coll: str, doc_id: str, data: bytes, info: dict, nodo: str 
         await _segna(coll, doc_id, "upsert", ts, nodo)
     finally:
         _origin_reset(tok)
+    await _risolti(coll, doc_id)  # ora il file è integro qui: vecchi avvisi (anche "illeggibile") superati
     return True
 
 
@@ -256,9 +259,12 @@ async def _applica_una(c: dict, scarto: float, nodo: str) -> int:
     if is_file_coll(coll):  # i contenuti viaggiano via /file; qui solo le cancellazioni
         if c["op"] == "delete":
             cur = await db[coll].find_one({"_id": ObjectId(did)}, {"_sync_ts": 1})
-            if cur is not None and float(cur.get("_sync_ts") or 0) <= ts:
+            if cur is None:
+                await _risolti(coll, did)  # già assente: le segnalazioni su questo file non servono più
+            elif float(cur.get("_sync_ts") or 0) <= ts:
                 await _bucket(coll).delete(ObjectId(did))
                 await _segna(coll, did, "delete", ts, nodo)
+                await _risolti(coll, did)
                 return 1
         return 0
     k = chiave(coll)
@@ -267,10 +273,15 @@ async def _applica_una(c: dict, scarto: float, nodo: str) -> int:
     if c.get("solo_se_manca") and cur is not None:  # documento senza data di modifica: si aggiunge solo se manca
         return 0
     if c["op"] == "delete":
-        if cur is not None and cur_ts <= ts:
+        if cur is None:
+            await _risolti(coll, did)
+        elif cur_ts <= ts:
             await db[coll].delete_one({k: did})
             await _segna(coll, did, "delete", ts, nodo)
+            await _risolti(coll, did)
             return 1
+        return 0
+    if cur is None and await _eliminato_dopo(coll, did, ts):  # eliminato qui dopo questa versione: vince la cancellazione
         return 0
     locali = campi_locali(coll, did)
     if locali:  # credenziali: si aggiornano i campi, restano i segnaposto env_* di questa installazione
@@ -343,6 +354,37 @@ async def _risolto(coll: str, did: str, direzione: str):
     await db["_sync_problemi"].delete_one({"coll": coll, "doc_id": did, "direzione": direzione})
 
 
+async def _risolti(coll: str, did: str):
+    """Elemento cancellato (o tornato integro): chiude le segnalazioni di invio e di ricezione di QUEL solo elemento."""
+    await db["_sync_problemi"].delete_many({"coll": coll, "doc_id": did})
+
+
+async def _eliminato_dopo(coll: str, did: str, ts: float) -> bool:
+    """True se qui l'elemento risulta cancellato in un momento uguale o successivo a `ts` (ultima modifica vince)."""
+    e = await db["_sync_log"].find_one({"coll": coll, "doc_id": did, "op": "delete"}, {"ts": 1})
+    return bool(e) and float(e.get("ts") or 0) >= ts
+
+
+async def _pulisci_problemi() -> int:
+    """Chiude le segnalazioni di INVIO di elementi che qui non esistono più (cancellati: la cancellazione viaggia dal
+    registro). Le ricezioni si verificano sul server in _riprova_ricezioni; gli errori reali restano."""
+    chiusi = 0
+    async for p in db["_sync_problemi"].find({"direzione": "invio"}, {"coll": 1, "doc_id": 1}):
+        coll, did = p["coll"], p["doc_id"]
+        if coll in ESCLUSE or doc_escluso(coll, did):
+            esiste = False
+        elif is_file_coll(coll):
+            esiste = ObjectId.is_valid(did) and await db[coll].count_documents({"_id": ObjectId(did)}) > 0
+        else:
+            esiste = await db[coll].count_documents({chiave(coll): did}) > 0
+        if not esiste:
+            await db["_sync_problemi"].delete_one({"_id": p["_id"]})
+            chiusi += 1
+    if chiusi:
+        logger.info("sync: chiuse %d segnalazioni di elementi non più presenti", chiusi)
+    return chiusi
+
+
 async def _scarica_file(cl, peer: str, h: dict, coll: str, did: str, scarto: float) -> int:
     """Scarica un file dal server; un file rovinato o rifiutato viene segnalato senza fermare gli altri."""
     for tentativo in range(2):
@@ -385,7 +427,8 @@ async def _invia_file(cl, peer: str, h: dict, coll: str, oid: ObjectId, scarto: 
     except Illeggibile as e:
         await _problema(coll, str(oid), "invio", f"file illeggibile su questa postazione: {e}", True)
         return 0, "illeggibile"
-    if not letto:
+    if not letto:  # cancellato nel frattempo: niente da inviare (la cancellazione viaggia dal registro)
+        await _risolto(coll, str(oid), "invio")
         return 0, "ok"
     meta, data = letto
     info = {**_info_file(meta, data, scarto), "solo_se_manca": solo_se_manca}
@@ -414,7 +457,11 @@ async def _invia_modifiche(cl, peer: str, h: dict, payload: list) -> tuple:
         rifiutati.add((e["coll"], e["doc_id"]))
         await _problema(e["coll"], e["doc_id"], "invio", f"rifiutato dal server: {e.get('motivo')}", False)
     for c in payload:
-        if not is_file_coll(c["coll"]) and (c["coll"], c["doc_id"]) not in rifiutati:
+        if (c["coll"], c["doc_id"]) in rifiutati:
+            continue
+        if c["op"] == "delete":  # cancellazione arrivata al server: chiuse invio e ricezione (anche dei file)
+            await _risolti(c["coll"], c["doc_id"])
+        elif not is_file_coll(c["coll"]):
             await _risolto(c["coll"], c["doc_id"], "invio")
     return int(body.get("applicate") or 0), rifiutati
 
@@ -508,6 +555,9 @@ async def _riprova_ricezioni(cl, peer: str, h: dict, scarto: float) -> int:
     """Riprova gli elementi che in un giro precedente non è stato possibile ricevere."""
     n = 0
     for p in await db["_sync_problemi"].find({"direzione": "ricezione"}, {"_id": 0}).to_list(500):
+        if p["coll"] in ESCLUSE or doc_escluso(p["coll"], p["doc_id"]):
+            await _risolti(p["coll"], p["doc_id"])
+            continue
         if is_file_coll(p["coll"]):
             n += await _scarica_file(cl, peer, h, p["coll"], p["doc_id"], scarto)
             continue
@@ -544,6 +594,7 @@ async def sync_once() -> dict:
     h = {"X-Sync-Token": _token(), "X-Sync-Nodo": _cfg["nodo"], "X-Sync-Nome": socket.gethostname()[:80]}
     inviati = ricevuti = 0
     try:
+        await _pulisci_problemi()
         async with httpx.AsyncClient(timeout=120) as cl:
             s = await _state()
             scarto = await _misura_scarto(cl, peer, h)
@@ -617,12 +668,14 @@ async def sync_once() -> dict:
                     break
         _stato["ultimo_ciclo"] = now_ts()
         _stato["ultimo_errore"] = ""
-        bloccanti = [p for p in _ciclo["problemi"] if not p["illeggibile"]]
+        await _pulisci_problemi()
+        # contano solo i problemi ancora aperti a fine giro e toccati in questo giro (non quelli già risolti o chiusi)
+        bloccanti = await db["_sync_problemi"].count_documents({"illeggibile": {"$ne": True}, "ultimo": {"$gte": _stato["ultimo_tentativo"]}})
         pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}})
         da_ricevere = await db["_sync_problemi"].count_documents({"direzione": "ricezione", "illeggibile": {"$ne": True}})
         if bloccanti or pend or da_ricevere or _ciclo["incompleto"]:
             _stato["esito"] = "incompleto"
-            _stato["ultimo_errore"] = _ciclo["incompleto"] or f"{len(bloccanti) or pend or da_ricevere} elementi non sincronizzati: si riprova al prossimo giro"
+            _stato["ultimo_errore"] = _ciclo["incompleto"] or f"{bloccanti or pend or da_ricevere} elementi non sincronizzati: si riprova al prossimo giro"
         else:  # tutto ciò che si può trasferire è allineato (i file rovinati all'origine restano segnalati)
             _stato["ultimo_ok"] = _stato["ultimo_ciclo"]
             _stato["esito"] = "avvisi" if await db["_sync_problemi"].count_documents({}) else "ok"
@@ -658,8 +711,12 @@ async def stato():
     pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}) if _peer() else 0
     postazioni = [] if _peer() else await db["_sync_nodi"].find({}, {"_id": 0}).sort("ultimo_contatto", -1).to_list(50)
     problemi = await db["_sync_problemi"].find({}, {"_id": 0}).sort("ultimo", -1).to_list(50)
+    danneggiati = await db["_sync_problemi"].count_documents({"illeggibile": True})
+    totale = await db["_sync_problemi"].count_documents({})
     return {**_stato, "peer": _peer(), "configurato": bool(_peer() and _token()), "token_presente": bool(_token()), "in_attesa_di_invio": pend,
-            "postazioni": postazioni, "problemi": problemi, "problemi_totale": await db["_sync_problemi"].count_documents({})}
+            "postazioni": postazioni, "problemi": problemi, "problemi_totale": totale,
+            # errori = da riprovare; danneggiati = file rovinati all'origine (non trasferibili); in_attesa = modifiche non ancora inviate
+            "riepilogo": {"errori": totale - danneggiati, "danneggiati": danneggiati, "in_attesa": pend}}
 
 
 async def _salva_config(token: str, peer: str):

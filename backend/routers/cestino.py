@@ -1,7 +1,7 @@
 """Cestino: elenco delle eliminazioni degli ultimi 7 giorni e ripristino (eliminati, modificati, creati nella stessa richiesta)."""
 import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from database import db
@@ -79,3 +79,13 @@ async def ripristina(batch: str):
     await db["_cestino"].delete_many({"batch": batch})
     await _pulisci()
     return {"ripristinati": n, "non_riportati": saltati}
+
+
+@router.post("/elimina")
+async def elimina_definitivamente(batch: list[str] = Body(..., embed=True)):
+    """Svuota in anticipo le eliminazioni scelte: non saranno più ripristinabili (i dati attuali non vengono toccati)."""
+    batch = [b for b in dict.fromkeys(batch) if isinstance(b, str) and b]
+    if not batch:
+        raise HTTPException(400, "Nessuna eliminazione selezionata")
+    r = await db["_cestino"].delete_many({"batch": {"$in": batch}})  # registrato: lo stesso svuotamento arriva alle altre postazioni
+    return {"eliminati": len(batch), "voci": r.deleted_count}
