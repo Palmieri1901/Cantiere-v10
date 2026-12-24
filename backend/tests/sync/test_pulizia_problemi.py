@@ -78,7 +78,8 @@ def main():
     f2b, _ = pdf(8002, "invio_senza_registro.pdf", 300)
     ora()
     PC["_sync_problemi"].insert_one({"coll": "share_pdf.files", "doc_id": f2b, "direzione": "invio", "motivo": "vecchia", "illeggibile": True, "ultimo": 1, "tentativi": 3})
-    gridfs.GridFSBucket(PC, "share_pdf").delete(ObjectId(f2b))  # sparito senza voce nel registro (segnalazione storica)
+    for d in (PC, SRV):  # cancellazione gi\u00e0 conclusa ovunque in passato: resta solo la segnalazione storica
+        gridfs.GridFSBucket(d, "share_pdf").delete(ObjectId(f2b))
     ora()
     ok("2c) segnalazione storica di un file non pi\u00f9 presente chiusa", not problemi(PC, f2b))
 
@@ -159,6 +160,68 @@ def main():
     ok("8d) documenti share_pdf allineati", {d["token"] for d in PC.share_pdf.find()} == {d["token"] for d in SRV.share_pdf.find()})
     s = ora()
     ok("8e) giro finale: avvisi solo per il file danneggiato rimasto", s["esito"] == "avvisi" and [p["doc_id"] for p in problemi(PC)] == [f_resta], str(problemi(PC)))
+
+    print("\n== 9) file danneggiato sostituito da una nuova versione")
+    f9, _ = pdf(8002, "stima_vecchia.pdf", 500)
+    rovina(PC, f9)
+    ora()
+    f9n, h9n = pdf(8002, "stima_nuova.pdf", 500)
+    cancella_file(PC, f9)
+    s = ora()
+    ok("9a) avviso del file sostituito chiuso", not problemi(PC, f9))
+    ok("9b) nuova versione identica sul server", impronte(SRV, "share_pdf").get(f9n) == impronte(PC, "share_pdf").get(f9n) != "ROVINATO")
+    ok("9c) vecchia versione assente ovunque", all(d["share_pdf.files"].count_documents({"_id": ObjectId(f9)}) == 0 for d in (PC, SRV)))
+
+    print("\n== 10) file eliminato durante una sincronizzazione (sparito tra elenco e invio)")
+    f10, _ = pdf(8002, "sparisce.pdf", 300)
+    gridfs.GridFSBucket(PC, "share_pdf").delete(ObjectId(f10))  # registro ancora \"upsert\" in attesa: come a met\u00e0 giro
+    PC["_sync_problemi"].insert_one({"coll": "share_pdf.files", "doc_id": f10, "direzione": "invio", "motivo": "timeout", "illeggibile": False, "ultimo": time.time(), "tentativi": 1})
+    s = ora()
+    ok("10a) nessun errore e nessuna segnalazione", not problemi(PC, f10) and s["esito"] == "avvisi", s.get("ultimo_errore"))
+    ok("10b) non ricreato da nessuna parte", all(d["share_pdf.files"].count_documents({"_id": ObjectId(f10)}) == 0 for d in (PC, SRV)))
+
+    print("\n== 11) segnalazioni obsolete in entrambe le direzioni (file che non esiste pi\u00f9 da nessuna parte)")
+    fant = str(ObjectId())
+    for direzione in ("invio", "ricezione"):
+        PC["_sync_problemi"].insert_one({"coll": "share_pdf.files", "doc_id": fant, "direzione": direzione, "motivo": "manca 1 blocco GridFS su 1",
+                                         "illeggibile": True, "ultimo": 1, "tentativi": 9})
+    ora()
+    ok("11a) entrambe chiuse", not problemi(PC, fant), str(problemi(PC, fant)))
+
+    print("\n== 12) file danneggiato riparato sul posto")
+    f12, _ = pdf(8002, "riparabile.pdf", 300)
+    pezzo = PC["share_pdf.chunks"].find_one({"files_id": ObjectId(f12), "n": 0})
+    rovina(PC, f12)
+    ora()
+    ok("12a) segnalato danneggiato", any(p["illeggibile"] for p in problemi(PC, f12)))
+    PC["share_pdf.chunks"].insert_one(pezzo)
+    ora()
+    ok("12b) tornato integro: avviso chiuso e file arrivato al server", not problemi(PC, f12) and impronte(SRV, "share_pdf").get(f12) == impronte(PC, "share_pdf").get(f12))
+
+    print("\n== 13) eliminazione esplicita di un file danneggiato (pulsante «Elimina file»)")
+    r = httpx.post(f"{U[8002]}/sync/problemi/elimina-file", headers=tok(8002), json={"coll": "share_pdf.files", "doc_id": str(validi[0][0])})
+    ok("13a) file non segnalato: rifiutato, non toccato", r.status_code == 400 and PC["share_pdf.files"].count_documents({"_id": ObjectId(validi[0][0])}) == 1)
+    PC["_sync_problemi"].insert_one({"coll": "share_pdf.files", "doc_id": str(validi[0][0]), "direzione": "invio", "motivo": "vecchia", "illeggibile": True, "ultimo": 1, "tentativi": 1})
+    r = httpx.post(f"{U[8002]}/sync/problemi/elimina-file", headers=tok(8002), json={"coll": "share_pdf.files", "doc_id": str(validi[0][0])})
+    ok("13b) file integro con vecchio avviso: NON eliminato, avviso chiuso", r.status_code == 409 and PC["share_pdf.files"].count_documents({"_id": ObjectId(validi[0][0])}) == 1 and not problemi(PC, str(validi[0][0])))
+    r = httpx.post(f"{U[8002]}/sync/problemi/elimina-file", headers=tok(8002), json={"coll": "share_pdf.files", "doc_id": f_resta})
+    ok("13c) danneggiato sul PC: eliminato e avviso chiuso", r.status_code == 200 and PC["share_pdf.files"].count_documents({"_id": ObjectId(f_resta)}) == 0 and not problemi(PC, f_resta), r.text)
+    f13, _ = pdf(8003, "rovinato_solo_server.pdf", 400)
+    rovina(SRV, f13)
+    ora()
+    r = httpx.post(f"{U[8002]}/sync/problemi/elimina-file", headers=tok(8002), json={"coll": "share_pdf.files", "doc_id": f13})
+    s = ora()
+    ok("13d) danneggiato sul server: cancellazione propagata al server", r.status_code == 200 and SRV["share_pdf.files"].count_documents({"_id": ObjectId(f13)}) == 0
+       and SRV["share_pdf.chunks"].count_documents({"files_id": ObjectId(f13)}) == 0)
+    ok("13e) sincronizzazione completa: esito ok, nessuna segnalazione", s["esito"] == "ok" and not problemi(PC), f"{s['esito']} {problemi(PC)}")
+
+    print("\n== 14) nessuna perdita di dati")
+    a, b = impronte(PC, "share_pdf"), impronte(SRV, "share_pdf")
+    ok("14a) tutti i PDF validi presenti e identici", all(a.get(str(f)) == b.get(str(f)) and a.get(str(f)) not in (None, "ROVINATO") for f in [x for x, _ in validi] + [f6, f9n, f12]))
+    solo_pc, solo_srv = set(a) - set(b), set(b) - set(a)
+    diversi = [k for k in set(a) & set(b) if a[k] != b[k]]
+    ok("14b) stessi file e stessi documenti su PC e server", not (solo_pc or solo_srv or diversi) and {d["token"] for d in PC.share_pdf.find()} == {d["token"] for d in SRV.share_pdf.find()}
+       and {d["id"] for d in PC.clienti.find()} == {d["id"] for d in SRV.clienti.find()}, f"solo PC {solo_pc} solo server {[(k, b[k]) for k in solo_srv]} diversi {[(k, a[k], b[k]) for k in diversi]}")
 
     ferma(8002), ferma(8003)
     for n in ("synctest_8002", "synctest_8003"):

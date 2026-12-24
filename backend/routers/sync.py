@@ -375,6 +375,15 @@ async def _pulisci_problemi() -> int:
             esiste = False
         elif is_file_coll(coll):
             esiste = ObjectId.is_valid(did) and await db[coll].count_documents({"_id": ObjectId(did)}) > 0
+            if esiste:  # esiste ancora: l'avviso resta solo se è DAVVERO danneggiato
+                try:
+                    await _leggi_file(coll, ObjectId(did))
+                    # tornato integro (riparato qui): si chiude e si rimette in coda l'invio
+                    await db["_sync_log"].update_one({"coll": coll, "doc_id": did}, {"$set": {"op": "upsert", "origin": "local", "seq": now_ts()},
+                                                                                    "$unset": {"inviato": ""}, "$setOnInsert": {"ts": now_ts(), "nodo": ""}}, upsert=True)
+                    esiste = False
+                except Illeggibile:
+                    pass
         else:
             esiste = await db[coll].count_documents({chiave(coll): did}) > 0
         if not esiste:
@@ -584,9 +593,21 @@ async def _ricevi(changes: list, scarto: float) -> int:
     return n
 
 
-async def sync_once() -> dict:
+_giro = asyncio.Lock()
+
+
+async def sync_once(attendi: bool = False) -> dict:
+    """Un giro di sincronizzazione. attendi=True («Sincronizza ora»): se un giro automatico è in corso lo aspetta e poi ne
+    fa uno nuovo, così l'esito mostrato comprende anche le modifiche appena fatte."""
+    if _giro.locked() and not attendi:
+        return _stato
+    async with _giro:
+        return await _sync_once()
+
+
+async def _sync_once() -> dict:
     peer = _peer()
-    if not peer or not _token() or _stato["in_corso"]:
+    if not peer or not _token():
         return _stato
     _stato["in_corso"] = True
     _stato["ultimo_tentativo"] = now_ts()
@@ -706,6 +727,31 @@ async def sync_loop():
         await asyncio.sleep(int(os.environ.get("SYNC_INTERVAL", "30")))
 
 
+@router.post("/problemi/elimina-file")
+async def elimina_file_danneggiato(coll: str = Body(...), doc_id: str = Body(...)):
+    """Solo su richiesta esplicita: elimina OVUNQUE (qui e, tramite sincronizzazione, sulle altre postazioni) un file
+    GridFS segnalato come danneggiato. Un file integro non viene mai eliminato da qui."""
+    if not is_file_coll(coll) or not ObjectId.is_valid(doc_id) or not await db["_sync_problemi"].find_one(
+            {"coll": coll, "doc_id": doc_id, "illeggibile": True}):
+        raise HTTPException(400, "Si possono eliminare solo i file segnalati come danneggiati")
+    oid = ObjectId(doc_id)
+    try:
+        if await _leggi_file(coll, oid) is not None:
+            await _risolti(coll, doc_id)
+            raise HTTPException(409, "Il file qui è integro: non è stato eliminato (segnalazione chiusa)")
+    except Illeggibile:
+        pass
+    if await db[coll].count_documents({"_id": oid}):
+        await _bucket(coll).delete(oid)
+    # cancellazione registrata come modifica locale: arriva al server e alle postazioni (vince se più recente, regola _sync_ts)
+    n = now_ts()
+    await db["_sync_log"].update_one({"coll": coll, "doc_id": doc_id}, {"$set": {"op": "delete", "ts": n, "seq": n, "origin": "local", "nodo": ""},
+                                                                        "$unset": {"inviato": ""}}, upsert=True)
+    await _risolti(coll, doc_id)
+    logger.info("sync: file danneggiato %s/%s eliminato su richiesta", coll, doc_id)
+    return {"ok": True}
+
+
 @router.get("/stato")
 async def stato():
     pend = await db["_sync_log"].count_documents({"origin": {"$ne": "sync"}, "inviato": {"$ne": True}}) if _peer() else 0
@@ -771,4 +817,4 @@ async def prova():
 async def ora():
     if not _peer():
         raise HTTPException(400, "Questa installazione non è collegata a un'altra (inserisci indirizzo e token)")
-    return await sync_once()
+    return await sync_once(attendi=True)

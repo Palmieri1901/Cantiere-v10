@@ -1457,5 +1457,13 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Test con Python 3.11: 62/62, compresi pip con notice, errore pip reale, warning su stderr con uscita 0, yarn.lock assente, compilazione fallita e build non rigenerata.
 
 
+## 2026-12-24 — File GridFS danneggiati: verifica reale ed eliminazione esplicita
+- Prova reale sul PC (24/12, 12:46): dati allineati; restano 2 file share_pdf davvero danneggiati (6b056936aec52f39d4ef61dc e …61db, manca il blocco 0 su 1). L'avviso è corretto: i file esistono ancora.
+- `_pulisci_problemi`: per i file che esistono ancora, l'avviso di invio resta solo se `_leggi_file` li trova davvero danneggiati; se sono tornati integri, l'avviso si chiude e l'invio torna in coda. Nuovo `POST /api/sync/problemi/elimina-file {coll, doc_id}`: su richiesta esplicita elimina solo un file segnalato come danneggiato (400 se non è segnalato, 409 se qui è integro: non lo tocca e chiude l'avviso). La cancellazione viene registrata (op delete, ts ora) e quindi propagata con la regola `_sync_ts`. Pulsante «Elimina file» in SyncCard, con ConfirmDialog.
+- `sync_once(attendi=True)` per «Sincronizza ora»: aspetta un eventuale giro automatico in corso (`asyncio.Lock`) e poi ne esegue uno nuovo. Prima tornava subito con lo stato «in corso», da cui il test di conflitto instabile.
+- Test: `test_pulizia_problemi.py` 48/48 (aggiunti: file sostituito, eliminato durante il giro, segnalazioni obsolete in entrambe le direzioni, riparato sul posto, eliminazione esplicita sul PC e sul server, nessuna perdita); `test_sync_completo` 24/24 (due volte); `test_sync_rifiuti` 3/3; `test_tre_postazioni` OK; updater 62/62.
+- Lezione: `test_tre_postazioni.sh` lascia processi `/tmp/skew_run.py 8002` in ascolto; prima dei test fare `pkill -f skew_run.py` e non lanciare in parallelo test sulle stesse porte.
+
+
 
 
