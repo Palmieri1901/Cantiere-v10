@@ -1427,3 +1427,9 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 
 - Test: `python3 deploy/updater/test_updater.py` 42/42.
 
+## 2026-12-24 — L'updater sul server non si sostituiva mai (blocco circolare)
+- Sintomo: a 8e1a980 l'updater in esecuzione (sha ae21521f…) era diverso dal repository (1284a19f…), con l'errore «siti attivi: nessuno». Causa: `_rebuild()` eseguiva `_verifica_domini()` PRIMA di `_aggiorna_updater()`. La verifica del vecchio codice falliva (falso errore Caddy), quindi la sostituzione non partiva mai e la correzione non poteva arrivare. Causa probabile del Connection refused: `wget localhost:2019` nel container alpine risolve a ::1, mentre l'admin di Caddy ascolta su 127.0.0.1.
+- Correzione: la verifica è stata tolta da `_rebuild`, la fa solo il nuovo updater in `_completa_handoff`. `CADDY_API` prova prima 127.0.0.1:2019 e poi localhost, a tentativi alternati (anche in verifica-domini.sh). Test 45/45.
+- Sul server serve UNA volta `bash ripara-updater.sh` (il codice vecchio in esecuzione non può correggersi da solo).
+
+

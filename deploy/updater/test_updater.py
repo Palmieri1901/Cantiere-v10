@@ -209,6 +209,36 @@ p = u.verifica_domini([])
 ok("host lavori.gebnautica.it davvero assente: errore", any("Caddy non ha configurato il sito lavori.gebnautica.it" in x for x in p), "; ".join(p))
 ok("host assente: indica i siti attivi", any("siti attivi: gestionale.gebnautica.it" in x for x in p))
 
+# --- indirizzo dell'API: 127.0.0.1 (localhost pu\u00f2 essere ::1 nel container) ---
+OROLOGIO[0] = 0
+scenario(GIUSTO, SITI)
+chiamate.clear()
+u.caddy_config(5)
+url_caddy = [c[-1] for c, e in chiamate if "wget" in c]
+ok("API Caddy interrogata prima su 127.0.0.1", url_caddy and url_caddy[0] == "http://127.0.0.1:2019/config/", str(url_caddy))
+orig = u.subprocess.run
+
+
+def solo_ipv4(cmd, **kw):
+    if "wget" in cmd and "localhost" in cmd[-1]:
+        r = type("R", (), {"returncode": 1, "stdout": "", "stderr": "wget: can't connect to remote host ([::1]:2019): Connection refused"})()
+        return r
+    return orig(cmd, **kw)
+
+
+u.subprocess.run = solo_ipv4
+esito, cfg = u.caddy_config(5)
+ok("localhost=::1 rifiutato ma 127.0.0.1 risponde: configurazione letta", esito == "ok" and u.caddy_host(cfg)[0] == set(SITI))
+
+# --- ordine: la verifica domini non pu\u00f2 bloccare la sostituzione dell'updater ---
+scenario({"DOMAIN": "gestionale.gebnautica.it", "APP_DOMAIN": ":8080"}, [":8080"])
+chiamate.clear()
+try:
+    u._rebuild()
+    ok("rebuild non esegue la verifica (la fa il nuovo updater)", not any("wget" in c or "printenv" in c for c, e in chiamate))
+except Exception as e:  # noqa: BLE001
+    ok("rebuild non esegue la verifica (la fa il nuovo updater)", False, str(e))
+
 h, lst = u.caddy_host({"apps": {"http": {"servers": {"a": {"listen": [":443"], "routes": [
     {"handle": [{"handler": "subroute", "routes": [{"match": [{"host": ["annidato.it"]}]}]}]}]}}}}})
 ok("lettura strutturata: host in subroute annidate", h == {"annidato.it"} and lst == {":443"})

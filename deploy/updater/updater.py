@@ -154,7 +154,8 @@ def _rebuild():
     env = _env_compose(sha)
     _run([*DC, "build", *SERVICES, "updater"], cwd=DEPLOY_DIR, env=env)  # anche l'immagine dell'updater col nuovo codice
     _run([*DC, "up", "-d", "--no-deps", "--force-recreate", "--remove-orphans", *SERVICES], cwd=DEPLOY_DIR, env=env)
-    _verifica_domini()
+    # La verifica dei domini la fa il NUOVO updater dopo la sostituzione (_completa_handoff): così un errore nel codice
+    # di verifica non può mai impedire che arrivi la sua correzione.
 
 
 def verifica_updater() -> list:
@@ -245,12 +246,19 @@ def verifica_domini(avvisi: list = None, attesa_caddy: int = 90) -> list:
     return problemi
 
 
+CADDY_API = ["http://127.0.0.1:2019/config/", "http://localhost:2019/config/"]
+
+
 def caddy_config(attesa_max: int = 90):
     """Configurazione attiva di Caddy, con tentativi a intervalli crescenti fino a attesa_max secondi.
     Ritorna ("ok", dict) | ("non_disponibile", motivo) | ("json_non_valido", motivo)."""
     inizio, pausa, esito = time.monotonic(), 1, ("non_disponibile", "nessun tentativo")
+    n = 0
     while True:
-        r = subprocess.run([*DC, "exec", "-T", "frontend", "wget", "-q", "-T", "10", "-O-", "http://localhost:2019/config/"],
+        # Caddy ascolta su 127.0.0.1:2019; "localhost" nel container alpine può risolvere a ::1 → Connection refused
+        url = CADDY_API[n % len(CADDY_API)]
+        n += 1
+        r = subprocess.run([*DC, "exec", "-T", "frontend", "wget", "-q", "-T", "10", "-O-", url],
                            cwd=DEPLOY_DIR, capture_output=True, text=True, env=_env_compose(""))
         if r.returncode != 0 or not r.stdout.strip():
             esito = ("non_disponibile", (r.stderr or r.stdout or f"codice {r.returncode}").strip()[:200])

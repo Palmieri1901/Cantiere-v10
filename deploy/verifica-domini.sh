@@ -17,9 +17,11 @@ upd_env=$(dc exec -T updater printenv APP_DOMAIN 2>/dev/null | tr -d '\r')
 
 config=$(dc config --format json 2>/dev/null)
 # API di Caddy: tentativi con intervalli crescenti fino a 90 s; "non raggiungibile" non significa "siti assenti"
-caddy=""; caddy_stato="non_disponibile"; inizio=$SECONDS; pausa=1
+caddy=""; caddy_stato="non_disponibile"; inizio=$SECONDS; pausa=1; n=0
 while :; do
-  if out=$(dc exec -T frontend wget -q -T 10 -O- http://localhost:2019/config/ 2>&1) && [ -n "$out" ]; then
+  # 127.0.0.1 prima: "localhost" nel container alpine può risolvere a ::1, dove Caddy non ascolta
+  url=$( [ $((n % 2)) -eq 0 ] && echo http://127.0.0.1:2019/config/ || echo http://localhost:2019/config/ ); n=$((n + 1))
+  if out=$(dc exec -T frontend wget -q -T 10 -O- "$url" 2>&1) && [ -n "$out" ]; then
     if echo "$out" | python3 -c "import sys,json; assert isinstance(json.load(sys.stdin), dict)" 2>/dev/null; then caddy="$out"; caddy_stato=ok; break; fi
     caddy_stato=json_non_valido
   fi
