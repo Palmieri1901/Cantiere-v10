@@ -1440,3 +1440,9 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Cestino: `POST /api/cestino/elimina {batch:[...]}` (elimina definitivamente le voci scelte, registrato → si propaga) + CestinoCard con caselle di selezione, «Seleziona tutti», «Elimina definitivamente (N)» con ConfirmDialog.
 - Test: nuovo `tests/sync/test_pulizia_problemi.py` 33/33; `test_sync_completo.py` 24/24; `test_sync_rifiuti.py` 3/3; `test_tre_postazioni.sh` OK. Suite pytest `tests/` su DB isolato: nessuna nuova failure rispetto al codice precedente (≈176 failure preesistenti per login/dati di test non aggiornati).
 
+## 2026-12-24 — Aggiornamento del PC fallito per il registro yarn momentaneamente giù
+- Errore reale (sul PC locale, `deploy/pc/ricostruisci.sh`): `error Received malformed response from registry for "@typescript-eslint/eslint-plugin". The registry may be down.`, nascosto tra centinaia di avvisi di yarn e pip.
+- `ricostruisci.sh`: `riprova()` (4 tentativi, pause di 15, 30 e 60 s) per pip e yarn install; yarn install saltato se package.json e yarn.lock sono invariati dall'ultima installazione riuscita (impronta in `node_modules/.geb-dipendenze`); `--frozen-lockfile` solo se esiste yarn.lock; pip `--disable-pip-version-check`.
+- `updater.py` `_sintesi()`: nel messaggio d'errore solo le righe di errore vere (al massimo 5); il log completo resta nel file di log. Test 47/47.
+
+

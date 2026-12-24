@@ -37,8 +37,17 @@ def _run(cmd, cwd=PROJECT_DIR, check=True, env=None):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
     _log(f"$ {' '.join(cmd)}\n{r.stdout}{r.stderr}")
     if check and r.returncode != 0:
-        raise RuntimeError(f"{' '.join(cmd)} → {r.stderr.strip() or r.stdout.strip()}")
+        raise RuntimeError(f"{' '.join(cmd)} → {_sintesi(r.stderr.strip() or r.stdout.strip())}")
     return r.stdout.strip()
+
+
+def _sintesi(testo: str) -> str:
+    """Solo le righe di errore vere (yarn/pip/npm/python), non le centinaia di avvisi: il log completo resta in LOG_FILE."""
+    righe = [x.strip() for x in testo.replace(" warning ", "\nwarning ").replace(" error ", "\nerror ").splitlines() if x.strip()]
+    errori = [x for x in righe if x.lower().startswith(("error", "npm err", "fatal", "traceback", "failed", "e:"))
+              or "Error:" in x or "ERRORE" in x]
+    scelte = errori[-5:] or righe[-5:]
+    return " | ".join(scelte)[:1500]
 
 
 def _log(msg):

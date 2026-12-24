@@ -273,6 +273,13 @@ try:
 except u.VerificaFallita as e:
     ok("aggiornamento: host davvero mancante \u2192 fallito con tipo verifica", u._tipo(e) == "verifica" and "lavori.gebnautica.it" in str(e))
 
+# --- messaggio d'errore: solo le righe vere, non gli avvisi di yarn/pip ---
+rumore = ("[notice] A new release of pip is available: 26.3 -> 26.3.1 " + "warning react-scripts > eslint@8.57.1: This version is no longer supported. " * 60
+          + "error Received malformed response from registry for \"@typescript-eslint%2feslint-plugin\". The registry may be down.")
+s = u._sintesi(rumore)
+ok("errore di yarn estratto dagli avvisi", s.startswith("error Received malformed response") and "warning" not in s and len(s) < 300, s)
+ok("senza righe di errore: ultime righe", u._sintesi("a\nb\nc") == "a | b | c")
+
 print(f"\nRISULTATO: {sum(ESITI)}/{len(ESITI)} superati")
 shutil.rmtree(tmp)
 sys.exit(0 if all(ESITI) else 1)
