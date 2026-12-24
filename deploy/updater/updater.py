@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-import re
 import subprocess
 import threading
 import time
@@ -202,7 +201,7 @@ def _http(url: str, host: str) -> tuple:
         return getattr(e, "code", 0), str(e)
 
 
-def verifica_domini() -> list:
+def verifica_domini(avvisi: list = None, attesa_caddy: int = 90) -> list:
     """Controlli dopo l'aggiornamento: variabili del frontend, configurazione caricata da Caddy, risposta dei due domini.
     Ritorna l'elenco dei problemi (vuoto = tutto a posto)."""
     env = _env_file()
@@ -215,38 +214,98 @@ def verifica_domini() -> list:
         ricevuto = _run([*DC, "exec", "-T", "frontend", "printenv", var], cwd=DEPLOY_DIR, check=False)
         if ricevuto != atteso:
             problemi.append(f"il frontend ha {var}=«{ricevuto}» invece di «{atteso}»")
-    caddy = _run([*DC, "exec", "-T", "frontend", "wget", "-qO-", "http://localhost:2019/config/"], cwd=DEPLOY_DIR, check=False)
-    try:
-        host_caddy = set(re.findall(r'"host":\[([^\]]*)\]', caddy))
-        host_caddy = {h.strip('"') for gruppo in host_caddy for h in gruppo.split(",")}
-    except Exception:  # noqa: BLE001
-        host_caddy = set()
-    for var in ("DOMAIN", "APP_DOMAIN"):
-        d = env.get(var, "").strip()
-        if d and not d.startswith(":") and d not in host_caddy:
-            problemi.append(f"Caddy non ha configurato il sito {d} ({var}); siti attivi: {', '.join(sorted(host_caddy)) or 'nessuno'}")
-    if '":8080"' in caddy:
-        problemi.append("Caddy ha un sito sulla porta :8080 (APP_DOMAIN vuoto o sbagliato al momento dell'avvio)")
-    for var in ("DOMAIN", "APP_DOMAIN"):
-        d = env.get(var, "").strip()
-        if d and not d.startswith(":"):
-            codice, corpo = _http("http://frontend:80/", d)
-            if codice != 200 or 'id="root"' not in corpo:
-                problemi.append(f"{d} non risponde con l'app (HTTP {codice})")
+    domini = [env.get(v, "").strip() for v in ("DOMAIN", "APP_DOMAIN")]
+    domini = [d for d in domini if d and not d.startswith(":") and "://" not in d]
+    http_ok = []
+    for d in domini:
+        codice, corpo = _http("http://frontend:80/", d)
+        if codice != 200 or 'id="root"' not in corpo:
+            problemi.append(f"{d} non risponde con l'app (HTTP {codice})")
+        else:
+            http_ok.append(d)
+    esito, dato = caddy_config(attesa_caddy)
+    if esito == "ok":
+        host, listen = caddy_host(dato)
+        for var in ("DOMAIN", "APP_DOMAIN"):
+            d = env.get(var, "").strip()
+            if d in domini and d not in host:
+                problemi.append(f"Caddy non ha configurato il sito {d} ({var}); siti attivi: {', '.join(sorted(host)) or 'nessuno'}")
+        if ":8080" in listen:
+            problemi.append("Caddy ha un sito sulla porta :8080 (APP_DOMAIN vuoto o sbagliato al momento dell'avvio)")
+    else:
+        # API di Caddy non interrogabile: NON significa siti assenti. Se entrambi i domini rispondono con l'app,
+        # Caddy li sta servendo → avviso; altrimenti l'errore HTTP sopra resta il problema reale.
+        motivo = {"non_disponibile": f"API di Caddy non raggiungibile per {attesa_caddy} s",
+                  "json_non_valido": "API di Caddy ha risposto con una configurazione non leggibile"}[esito]
+        nota = f"{motivo} ({dato}): siti configurati non verificabili"
+        if avvisi is not None and len(http_ok) == len(domini) == 2:
+            avvisi.append(nota + "; entrambi i domini rispondono con l'app")
+        else:
+            problemi.append(nota)
     return problemi
+
+
+def caddy_config(attesa_max: int = 90):
+    """Configurazione attiva di Caddy, con tentativi a intervalli crescenti fino a attesa_max secondi.
+    Ritorna ("ok", dict) | ("non_disponibile", motivo) | ("json_non_valido", motivo)."""
+    inizio, pausa, esito = time.monotonic(), 1, ("non_disponibile", "nessun tentativo")
+    while True:
+        r = subprocess.run([*DC, "exec", "-T", "frontend", "wget", "-q", "-T", "10", "-O-", "http://localhost:2019/config/"],
+                           cwd=DEPLOY_DIR, capture_output=True, text=True, env=_env_compose(""))
+        if r.returncode != 0 or not r.stdout.strip():
+            esito = ("non_disponibile", (r.stderr or r.stdout or f"codice {r.returncode}").strip()[:200])
+        else:
+            try:
+                cfg = json.loads(r.stdout)
+                if isinstance(cfg, dict):
+                    return "ok", cfg
+                esito = ("json_non_valido", f"tipo {type(cfg).__name__}")
+            except ValueError as e:
+                esito = ("json_non_valido", str(e)[:200])
+        trascorso = time.monotonic() - inizio
+        if trascorso >= attesa_max:
+            _log(f"verifica Caddy: {esito[0]} dopo {int(trascorso)} s: {esito[1]}")
+            return esito
+        time.sleep(min(pausa, max(0.1, attesa_max - trascorso)))
+        pausa = min(pausa * 2, 15)
+
+
+def caddy_host(cfg: dict) -> tuple:
+    """Host e indirizzi di ascolto dei server HTTP di Caddy (route e subroute annidate)."""
+    host, listen = set(), set()
+
+    def rotte(routes):
+        for r in routes or []:
+            for m in r.get("match") or []:
+                host.update(m.get("host") or [])
+            for h in r.get("handle") or []:
+                rotte(h.get("routes"))
+    for srv in (((cfg.get("apps") or {}).get("http") or {}).get("servers") or {}).values():
+        listen.update(srv.get("listen") or [])
+        rotte(srv.get("routes"))
+    return host, listen
+
+
+class VerificaFallita(RuntimeError):
+    pass
+
+
+def _tipo(e) -> str:
+    return "verifica" if isinstance(e, VerificaFallita) or str(e).startswith("Verifica dopo l'aggiornamento NON superata") else ""
 
 
 def _verifica_domini():
     _set(fase="Verifica dei domini…")
-    for _ in range(6):  # Caddy impiega qualche secondo a partire
-        problemi = verifica_domini()
+    for tentativo in range(3):  # il frontend può impiegare qualche secondo a rispondere
+        avvisi = []
+        problemi = verifica_domini(avvisi, attesa_caddy=90 if tentativo == 0 else 30)
         if not problemi:
-            _log("verifica domini: OK")
-            _set(verifica="ok")
+            _log("verifica domini: OK" + (" (avvisi: " + "; ".join(avvisi) + ")" if avvisi else ""))
+            _set(verifica="ok", avvisi=avvisi)
             return
         time.sleep(5)
-    _set(verifica="; ".join(problemi))
-    raise RuntimeError("Verifica dopo l'aggiornamento NON superata: " + "; ".join(problemi))
+    _set(verifica="; ".join(problemi), avvisi=avvisi)
+    raise VerificaFallita("Verifica dopo l'aggiornamento NON superata: " + "; ".join(problemi))
 
 
 def _backup_db(tag):
@@ -317,14 +376,30 @@ def _completa_handoff():
             raise RuntimeError(f"ricreazione del container updater fallita (codice {codice}): {log}")
         problemi = verifica_updater()
         if problemi:
-            raise RuntimeError("Verifica dopo l'aggiornamento NON superata: " + "; ".join(problemi))
+            raise VerificaFallita("Verifica dopo l'aggiornamento NON superata: " + "; ".join(problemi))
         _verifica_domini()
         _set(stato="done", handoff=False, fase="Aggiornamento completato e verificato (updater, frontend, domini)",
              terminato=datetime.now(timezone.utc).isoformat())
         _log("aggiornamento completato: updater sostituito e verificato")
     except Exception as e:
         _log(f"ERRORE: {e}")
-        _set(stato="error", handoff=False, errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
+        _set(stato="error", handoff=False, errore=str(e), errore_tipo=_tipo(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
+
+
+def _esito_verifica_manuale(problemi: list, avvisi: list):
+    """Una verifica ripetuta e superata chiude un vecchio errore di VERIFICA (non errori di build, backup, git…)."""
+    with _lock:
+        st = dict(_state)
+    if st.get("stato") == "running":
+        return
+    ora = datetime.now(timezone.utc).isoformat()
+    if problemi:
+        return _set(verifica="; ".join(problemi), avvisi=avvisi, verificato=ora)
+    if st.get("stato") == "error" and (st.get("errore_tipo") == "verifica" or _tipo(RuntimeError(st.get("errore") or ""))):
+        _log(f"verifica ripetuta superata: chiuso l'errore precedente «{st.get('errore')}»")
+        return _set(stato="done", errore="", errore_tipo="", verifica="ok", avvisi=avvisi, verificato=ora,
+                    fase="Aggiornamento completato (verifica ripetuta superata)")
+    _set(verifica="ok", avvisi=avvisi, verificato=ora)
 
 
 def _riprendi():
@@ -345,7 +420,7 @@ def _riprendi():
 
 def do_update():
     try:
-        _set(stato="running", errore="", verifica="", handoff=False, iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
+        _set(stato="running", errore="", errore_tipo="", verifica="", avvisi=[], handoff=False, iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
         prev_hash = _run(["git", "rev-parse", "HEAD"])
         backup = _backup_db(prev_hash[:7])
         _save_prev({"precedente": _commit_info(prev_hash), "backup": backup})
@@ -358,7 +433,7 @@ def do_update():
         _set(stato="done", fase="Aggiornamento completato", terminato=datetime.now(timezone.utc).isoformat())
     except Exception as e:
         _log(f"ERRORE: {e}")
-        _set(stato="error", handoff=False, errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
+        _set(stato="error", handoff=False, errore=str(e), errore_tipo=_tipo(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
 
 
 def _restore_db(name):
@@ -375,7 +450,7 @@ def do_rollback():
         prev = _load_prev()
         if not prev.get("precedente"):
             raise RuntimeError("Nessuna versione precedente registrata")
-        _set(stato="running", errore="", verifica="", handoff=False, iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
+        _set(stato="running", errore="", errore_tipo="", verifica="", avvisi=[], handoff=False, iniziato=datetime.now(timezone.utc).isoformat(), terminato=None)
         _set(fase=f"Ripristino versione {prev['precedente']['hash']}…")
         _run(["git", "reset", "--hard", prev["precedente"]["hash"]])
         if prev.get("backup") and os.path.exists(os.path.join(DEPLOY_DIR, "backups", prev["backup"])):
@@ -385,7 +460,7 @@ def do_rollback():
         _set(stato="done", fase="Versione precedente ripristinata (programma e database)", terminato=datetime.now(timezone.utc).isoformat())
     except Exception as e:
         _log(f"ERRORE rollback: {e}")
-        _set(stato="error", handoff=False, errore=str(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
+        _set(stato="error", handoff=False, errore=str(e), errore_tipo=_tipo(e), fase="", terminato=datetime.now(timezone.utc).isoformat())
 
 
 def _start(fn):
@@ -429,8 +504,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/verifica":
             if LOCALE:
                 return self._send(200, {"ok": True, "problemi": [], "nota": "installazione senza Docker: nessun controllo dei domini"})
-            problemi = verifica_updater() + verifica_domini()
-            return self._send(200, {"ok": not problemi, "problemi": problemi})
+            avvisi = []
+            problemi = verifica_updater() + verifica_domini(avvisi)
+            _esito_verifica_manuale(problemi, avvisi)
+            return self._send(200, {"ok": not problemi, "problemi": problemi, "avvisi": avvisi})
         self._send(404, {"detail": "not found"})
 
     def do_POST(self):

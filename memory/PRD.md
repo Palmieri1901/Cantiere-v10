@@ -1414,3 +1414,10 @@ Backend spezzato in moduli (`server.py` ora 112 righe, prima 2761):
 - Correzione: middleware `_no_cache_api` in server.py (`Cache-Control: no-store` su tutte le risposte /api non immagine, se non già impostato) e `_ts=<ora>` aggiunto in `openBlob` (pages/ddt/common.jsx) a ogni GET di PDF.
 
 
+
+## 2026-12-23 — Falso errore della verifica Caddy nell'updater
+- Causa: `wget http://localhost:2019/config/` con risposta Connection refused (API momentaneamente non disponibile) → output vuoto → la regex non trovava host → «siti assenti».
+- Correzione (`updater.py`): `caddy_config()` riprova a intervalli crescenti (1, 2, 4, 8, poi 15 s) fino a 90 s, con timeout di 10 s per tentativo, e distingue `ok` / `non_disponibile` / `json_non_valido`. `caddy_host()` legge il JSON in modo strutturato (server, listen, route e subroute). Se l'API non risponde i siti non vengono dati per assenti: se entrambi i domini rispondono HTTP 200 con l'app c'è solo un **avviso**, altrimenti un errore. Restano i controlli su .env, risoluzione di compose, frontend, host realmente mancanti e :8080. Errori di verifica di tipo `VerificaFallita` (`errore_tipo=verifica`). `GET /verifica` superato chiude un vecchio errore di verifica in updater-run.json (anche nel formato del 23/12), mai errori di build, git o backup.
+- `verifica-domini.sh`: stessi tentativi fino a 90 s e parsing JSON con python3. Test con docker finto: ok, lento, giù, json, host mancante.
+- Test: `python3 deploy/updater/test_updater.py` 42/42.
+

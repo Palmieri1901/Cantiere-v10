@@ -21,6 +21,9 @@ spec = importlib.util.spec_from_file_location("updater", os.path.join(QUI, "upda
 u = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(u)
 u.time.sleep = lambda s: None
+OROLOGIO = [0.0]
+u.time.sleep = lambda s: OROLOGIO.__setitem__(0, OROLOGIO[0] + s)  # tempo simulato: niente attese reali
+u.time.monotonic = lambda: OROLOGIO[0]
 ESITI = []
 
 
@@ -37,17 +40,28 @@ class Finto:
         self.stdout, self.stderr, self.returncode = out, "", code
 
 
-def scenario(fe_env, caddy_hosts, http_ok=True, compose_env=None, build_arg=None, updater_env=None, helper=None):
-    """helper: (codice, log) scritto dal container di servizio quando viene lanciato, None = non scrive nulla."""
+def scenario(fe_env, caddy_hosts, http_ok=True, compose_env=None, build_arg=None, updater_env=None, helper=None, caddy="ok", caddy_falliti=0):
+    """helper: (codice, log) scritto dal container di servizio quando viene lanciato, None = non scrive nulla.
+    caddy: ok | giu (Connection refused) | json (risposta non JSON); caddy_falliti: tentativi rifiutati prima di rispondere."""
     compose_env = compose_env or fe_env
+    stato_caddy = {"falliti": caddy_falliti, "chiamate": 0}
 
     def run(cmd, cwd=None, capture_output=True, text=True, env=None):
         chiamate.append((cmd, env))
         if "printenv" in cmd:
             return Finto(fe_env.get(cmd[-1], ""))
         if "wget" in cmd:
-            return Finto('{"apps":{"http":{"servers":{"srv0":{"listen":[":80"],"routes":[{"match":[{"host":['
-                         + ",".join(f'"{h}"' for h in caddy_hosts) + ']}]}]}}}}}')
+            stato_caddy["chiamate"] += 1
+            if caddy == "giu" or stato_caddy["chiamate"] <= stato_caddy["falliti"]:
+                r = Finto("", 1)
+                r.stderr = "wget: can't connect to remote host (127.0.0.1): Connection refused"
+                return r
+            if caddy == "json":
+                return Finto("<html>errore</html>")
+            return Finto(json.dumps({"apps": {"http": {"servers": {
+                "srv0": {"listen": [":80"], "routes": [{"match": [{"host": [h]}], "handle": [{"handler": "subroute", "routes": [{"handle": []}]}]}
+                                                       for h in caddy_hosts if not h.startswith(":")]},
+                **({"srv1": {"listen": [":8080"], "routes": [{"handle": []}]}} if ":8080" in caddy_hosts else {})}}}}))
         if "config" in cmd:
             return Finto(json.dumps({"services": {
                 "frontend": {"environment": compose_env, "build": {"args": {"REACT_APP_APP_DIPENDENTI_HOST": build_arg or compose_env.get("APP_DOMAIN")}}},
@@ -58,8 +72,9 @@ def scenario(fe_env, caddy_hosts, http_ok=True, compose_env=None, build_arg=None
             with open(u.HELPER_LOG, "w") as f:
                 f.write(helper[1])
         return Finto("abc1234")
-    u.subprocess.run = run
     u._http = lambda url, host: (200, '<div id="root"></div>') if http_ok else (0, "connessione rifiutata")
+    u.subprocess.run = run
+    return stato_caddy
 
 
 GIUSTO = {"DOMAIN": "gestionale.gebnautica.it", "APP_DOMAIN": "lavori.gebnautica.it"}
@@ -157,6 +172,76 @@ st = riprendi(None, handoff=False)
 ok("riavvio a met\u00e0 aggiornamento \u2192 segnato interrotto", st["stato"] == "error" and "interrotto" in st["errore"])
 st = riprendi(None, stato_prec="done", handoff=False)
 ok("esito precedente conservato dopo il riavvio", st["stato"] == "done")
+
+# --- API di Caddy: indisponibile, lenta, JSON non valido, host mancanti ---
+OROLOGIO[0] = 0
+sc = scenario(GIUSTO, SITI, caddy="ok", caddy_falliti=3)
+avv = []
+p = u.verifica_domini(avv)
+ok("Caddy rifiuta i primi 3 tentativi poi risponde: nessun errore", p == [] and avv == [] and sc["chiamate"] == 4, f"{p} {avv}")
+
+OROLOGIO[0] = 0
+sc = scenario(GIUSTO, SITI, caddy="giu")
+avv = []
+p = u.verifica_domini(avv)
+ok("API Caddy gi\u00f9 ma domini HTTP 200: nessun falso errore, solo avviso", p == [] and avv and "non raggiungibile" in avv[0], f"{p} {avv}")
+ok("API Caddy gi\u00f9: non dichiara assenti i siti", not any("non ha configurato" in x for x in p + avv))
+ok("API Caddy: tentativi ripetuti fino a 90 s con intervalli crescenti", 88 <= OROLOGIO[0] <= 92 and 5 <= sc["chiamate"] <= 12, f"{OROLOGIO[0]} s, {sc['chiamate']} tentativi")
+
+OROLOGIO[0] = 0
+scenario(GIUSTO, SITI, caddy="giu", http_ok=False)
+p = u.verifica_domini([])
+ok("API Caddy gi\u00f9 e domini non rispondono: errore reale (HTTP + Caddy non verificabile)",
+   any("non risponde" in x for x in p) and any("non verificabili" in x for x in p) and not any("non ha configurato" in x for x in p), "; ".join(p))
+
+OROLOGIO[0] = 0
+scenario(GIUSTO, SITI, caddy="json")
+avv = []
+p = u.verifica_domini(avv)
+ok("API Caddy con risposta non JSON: distinta dall'assenza dei siti", avv and "non leggibile" in avv[0] and p == [], f"{p} {avv}")
+OROLOGIO[0] = 0
+scenario(GIUSTO, SITI, caddy="json")
+ok("verifica senza raccolta avvisi: Caddy non verificabile resta un problema", any("non leggibile" in x for x in u.verifica_domini()))
+
+OROLOGIO[0] = 0
+scenario(GIUSTO, ["gestionale.gebnautica.it"])
+p = u.verifica_domini([])
+ok("host lavori.gebnautica.it davvero assente: errore", any("Caddy non ha configurato il sito lavori.gebnautica.it" in x for x in p), "; ".join(p))
+ok("host assente: indica i siti attivi", any("siti attivi: gestionale.gebnautica.it" in x for x in p))
+
+h, lst = u.caddy_host({"apps": {"http": {"servers": {"a": {"listen": [":443"], "routes": [
+    {"handle": [{"handler": "subroute", "routes": [{"match": [{"host": ["annidato.it"]}]}]}]}]}}}}})
+ok("lettura strutturata: host in subroute annidate", h == {"annidato.it"} and lst == {":443"})
+ok("lettura strutturata: configurazione vuota", u.caddy_host({}) == (set(), set()))
+
+# --- updater-run.json: vecchio errore di verifica chiuso da una verifica positiva ---
+VECCHIO = "Verifica dopo l'aggiornamento NON superata: Caddy non ha configurato il sito gestionale.gebnautica.it (DOMAIN); siti attivi: nessuno"
+for nome, stato0, attesa in [("vecchio errore di verifica (formato 23/12) chiuso dopo verifica OK", {"stato": "error", "errore": VECCHIO}, "done"),
+                             ("errore di tipo verifica chiuso dopo verifica OK", {"stato": "error", "errore": "x", "errore_tipo": "verifica"}, "done"),
+                             ("errore di build NON nascosto da una verifica OK", {"stato": "error", "errore": "docker compose build \u2192 errore"}, "error")]:
+    u._state.clear()
+    u._state.update(stato0)
+    u._esito_verifica_manuale([], [])
+    with open(u.RUN_FILE) as f:
+        salvato = json.load(f)
+    ok(nome, salvato["stato"] == attesa and (attesa == "error" or salvato["errore"] == ""), salvato.get("errore", ""))
+u._state.clear()
+u._state.update({"stato": "error", "errore": VECCHIO, "errore_tipo": "verifica"})
+u._esito_verifica_manuale(["lavori.gebnautica.it non risponde con l'app (HTTP 502)"], [])
+ok("verifica manuale fallita: l'errore resta e la causa \u00e8 aggiornata", u._state["stato"] == "error" and "502" in u._state["verifica"])
+
+OROLOGIO[0] = 0
+scenario(GIUSTO, SITI, caddy="giu")
+u._state.clear()
+u._verifica_domini()
+ok("aggiornamento: API Caddy gi\u00f9 ma domini OK \u2192 superato con avviso", u._state["verifica"] == "ok" and u._state["avvisi"])
+OROLOGIO[0] = 0
+scenario(GIUSTO, ["gestionale.gebnautica.it"])
+try:
+    u._verifica_domini()
+    ok("aggiornamento: host davvero mancante \u2192 fallito con tipo verifica", False)
+except u.VerificaFallita as e:
+    ok("aggiornamento: host davvero mancante \u2192 fallito con tipo verifica", u._tipo(e) == "verifica" and "lavori.gebnautica.it" in str(e))
 
 print(f"\nRISULTATO: {sum(ESITI)}/{len(ESITI)} superati")
 shutil.rmtree(tmp)
